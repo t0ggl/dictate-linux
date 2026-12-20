@@ -24,9 +24,8 @@ makedepends=(
   'pkgconf'
 )
 optdepends=(
-  'hyprland: automatic active-window terminal detection for Ctrl+Shift+V paste'
-  'sound-theme-freedesktop: default start/stop/cancel audio cues'
-  'wtype: fallback virtual-keyboard paste support'
+  'sound-theme-freedesktop: optional audio cues on start, stop, and cancel'
+  'wtype: fallback for paste shortcuts if compositor lacks virtual-keyboard support'
 )
 install="${pkgname}.install"
 # Builds directly from this local checkout (repo is private).

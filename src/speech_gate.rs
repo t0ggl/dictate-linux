@@ -3,7 +3,7 @@
 pub struct SpeechGate;
 
 impl SpeechGate {
-    /// Default RMS threshold (~ -34 dBFS), matching the macOS reference.
+    /// Default RMS threshold (~ -34 dBFS).
     pub const DEFAULT_THRESHOLD: f32 = 0.02;
     /// 40 ms frame at 16 kHz.
     pub const FRAME_SAMPLES: usize = 640;

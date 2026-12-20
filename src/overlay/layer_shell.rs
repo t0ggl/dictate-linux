@@ -27,7 +27,7 @@ const OVERLAY_HEIGHT: u32 = 176;
 const MARGIN_BOTTOM: i32 = 40;
 const CORNER_RADIUS: f64 = 12.0;
 
-// Ink palette matching macOS Theme.swift dark appearance.
+// Dark ink palette for the overlay.
 const BG_R: f64 = 0x21 as f64 / 255.0;
 const BG_G: f64 = 0x2C as f64 / 255.0;
 const BG_B: f64 = 0x37 as f64 / 255.0;

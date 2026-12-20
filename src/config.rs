@@ -183,7 +183,7 @@ pub enum DuckMode {
     /// Duck individual PipeWire/Pulse playback streams (`pactl`), avoiding desktop volume OSD popups.
     #[default]
     Streams,
-    /// Duck the default output sink (`wpctl`), matching macOS behavior (triggers desktop volume OSDs).
+    /// Duck the default output sink (`wpctl`). Note: this triggers desktop volume OSDs.
     Sink,
 }
 

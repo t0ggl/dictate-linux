@@ -77,15 +77,11 @@ Next steps (run as your regular user, not root):
        sudo usermod -aG input "$USER"
      (log out and back in if you were just added)
 
-  2. Models (~1.5 GB total) are downloaded automatically on first daemon start.
-     To pre-fetch them manually beforehand:
-       dictate download-models
-
-  3. Optional config (uses built-in defaults if omitted):
+  2. Optional config (uses built-in defaults if omitted):
        mkdir -p ~/.config/dictate
        cp %{_docdir}/%{name}/config.example.toml ~/.config/dictate/config.toml
 
-  4. Enable and start the systemd user service:
+  3. Enable and start the systemd user service:
        systemctl --user daemon-reload
        systemctl --user enable --now dictate.service
 EOF

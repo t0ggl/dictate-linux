@@ -20,7 +20,7 @@ pub enum HotkeyEvent {
     PasteLast,
 }
 
-/// Platform backend trait for global hotkeys (e.g. `evdev`, future GNOME portal/extension).
+/// Platform backend trait for global hotkeys (e.g. `evdev`).
 pub trait HotkeyBackend: Send + Sync {
     fn set_recording(&self, recording: bool);
     fn shutdown(&self);

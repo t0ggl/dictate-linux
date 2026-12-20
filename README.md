@@ -52,23 +52,14 @@ cargo build --release
 install -Dm755 target/release/dictate ~/.local/bin/dictate
 ```
 
-### Arch Linux package (`PKGBUILD`)
+### Distro packages
 
-To install `/usr/bin/dictate` and `/usr/lib/systemd/user/dictate.service` via pacman:
+Pre-configured packaging lives under [packaging/](packaging/README.md):
 
-```sh
-cd packaging/arch
-makepkg -si
-```
+- **Arch Linux** ([packaging/arch/PKGBUILD](packaging/arch/PKGBUILD)): `cd packaging/arch && makepkg -si`
+- **Fedora** ([packaging/fedora/dictate-linux.spec](packaging/fedora/dictate-linux.spec)): `./packaging/fedora/build-rpm.sh` and install the resulting RPM with `sudo dnf install`
 
-Then enable the user service:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now dictate.service
-```
-
-The manual `systemd/dictate.service` unit points at `%h/.local/bin/dictate`, while the Arch package rewrites `ExecStart=` to `/usr/bin/dictate daemon`.
+Both packages install `/usr/bin/dictate` and `/usr/lib/systemd/user/dictate.service` (rewriting `ExecStart=` from `%h/.local/bin/dictate` to `/usr/bin/dictate daemon`). See [packaging/README.md](packaging/README.md) for full instructions.
 
 Make sure your user is in the `input` group if using the `evdev` talk key:
 

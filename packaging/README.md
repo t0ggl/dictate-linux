@@ -1,0 +1,49 @@
+# Packaging
+
+Distro-specific build and install files live in subdirectories here so the repository root stays clean.
+
+All distro packages install:
+- `/usr/bin/dictate`
+- `/usr/lib/systemd/user/dictate.service` (rewritten from `systemd/dictate.service` to use `ExecStart=/usr/bin/dictate daemon`)
+- `/usr/share/doc/dictate-linux/README.md`
+- `/usr/share/doc/dictate-linux/config.example.toml`
+
+## Arch Linux (`arch/`)
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Then enable the user service:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now dictate.service
+```
+
+## Fedora (`fedora/`)
+
+Install build dependencies:
+
+```sh
+sudo dnf install rpm-build cargo rust cmake gcc gcc-c++ pkgconf-pkg-config \
+  cairo-devel glib2-devel libevdev-devel openssl-devel pango-devel \
+  systemd-rpm-macros wayland-devel wayland-protocols-devel
+```
+
+Build the RPM from this repo checkout (note: `build-rpm.sh` archives committed `HEAD`):
+
+```sh
+./packaging/fedora/build-rpm.sh
+```
+
+Install the built package:
+
+```sh
+sudo dnf install packaging/fedora/build/RPMS/x86_64/dictate-linux-*.rpm
+systemctl --user daemon-reload
+systemctl --user enable --now dictate.service
+```
+
+> **Note:** `dictate-linux.spec` runs `cargo build --locked --release` (which fetches crates from crates.io if not vendored). For offline builders such as Mock or COPR, vendor dependencies into `vendor/` and add a `.cargo/config.toml` source replacement.

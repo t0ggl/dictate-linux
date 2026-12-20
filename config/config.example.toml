@@ -43,8 +43,6 @@ live_model = "nemotron-560ms"
 final_model = "parakeet-v3"
 final_pass = true
 early_words = true
-# Set to true to auto-download missing models on daemon startup.
-auto_download_models = false
 # ONNX Runtime intra-op threads (0 = runtime default).
 ort_threads = 0
 # Optional custom model cache path:

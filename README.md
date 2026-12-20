@@ -79,13 +79,11 @@ sudo usermod -aG input "$USER"
 
 ## Model setup
 
-Download the ONNX models into `~/.local/share/dictate/models/`:
+On startup, `dictate daemon` ensures the configured ONNX models exist in `~/.local/share/dictate/models/` and automatically downloads any missing files. You can also pre-fetch them manually:
 
 ```sh
 dictate download-models
 ```
-
-Or enable `auto_download_models = true` in `~/.config/dictate/config.toml` for first-run download.
 
 Models downloaded by default:
 - Live streaming: [`lokkju/nemotron-speech-streaming-en-0.6b-int8`](https://huggingface.co/lokkju/nemotron-speech-streaming-en-0.6b-int8) (~850 MB, dynamic INT8 quantized from `altunenes/parakeet-rs`; note its PolyForm Shield 1.0.0 license).

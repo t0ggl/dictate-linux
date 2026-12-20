@@ -21,7 +21,6 @@ use crate::vocabulary::Vocabulary;
 #[serde(rename_all = "kebab-case")]
 pub enum ControllerPhase {
     Starting,
-    MissingModels,
     Loading,
     Ready,
     Unloaded,

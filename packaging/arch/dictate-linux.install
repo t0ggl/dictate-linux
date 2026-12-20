@@ -7,7 +7,8 @@ Next steps (run as your regular user, not root):
        sudo usermod -aG input "$USER"
      (log out and back in if you were just added)
 
-  2. Download the ONNX speech models (~1.5 GB total):
+  2. Models (~1.5 GB total) are downloaded automatically on first daemon start.
+     To pre-fetch them manually beforehand:
        dictate download-models
 
   3. Optional config (uses built-in defaults if omitted):

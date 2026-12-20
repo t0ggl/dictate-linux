@@ -222,8 +222,6 @@ pub struct Config {
     pub live_model: LiveModel,
     /// Final-pass model (`"parakeet-v2"` or `"parakeet-v3"`).
     pub final_model: FinalModel,
-    /// Automatically download missing ONNX models on daemon startup.
-    pub auto_download_models: bool,
     /// Optional custom models directory (overrides `~/.local/share/dictate/models`).
     pub models_dir: Option<PathBuf>,
     /// Optional custom Unix socket path (overrides `$XDG_RUNTIME_DIR/dictate.sock`).
@@ -262,7 +260,6 @@ impl Default for Config {
             final_pass: true,
             live_model: LiveModel::Nemotron560ms,
             final_model: FinalModel::ParakeetV3,
-            auto_download_models: false,
             models_dir: None,
             socket_path: None,
             audio_retention_days: 30,

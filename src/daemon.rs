@@ -152,19 +152,23 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
 
     let shutdown = Arc::new(Notify::new());
 
-    // Load (or optionally download) models in the background so IPC socket responds immediately.
+    // Ensure models exist (downloading if missing) and load them in the background
+    // so the IPC socket responds immediately.
     controller
         .set_phase(ControllerPhase::Loading, "Loading ASR models…")
         .await;
     let ctrl_for_models = controller.clone();
     let models_root_bg = models_root.clone();
-    let auto_dl = config.auto_download_models;
     let talk_key_label = config.talk_key.short_label().to_owned();
     tokio::spawn(async move {
         let mut live_ok = is_model_present(&models_root_bg, live_spec);
         let mut final_ok = is_model_present(&models_root_bg, final_spec);
+        let mut download_err: Option<String> = None;
 
-        if (!live_ok || !final_ok) && auto_dl {
+        if !live_ok || !final_ok {
+            ctrl_for_models
+                .set_phase(ControllerPhase::Loading, "Downloading missing ASR models…")
+                .await;
             let root = models_root_bg.clone();
             let dl_res = tokio::task::spawn_blocking(move || {
                 if !is_model_present(&root, live_spec) {
@@ -181,27 +185,37 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
                     live_ok = is_model_present(&models_root_bg, live_spec);
                     final_ok = is_model_present(&models_root_bg, final_spec);
                 }
-                Ok(Err(e)) => error!(error = %e, "automatic model download failed"),
-                Err(e) => error!(error = %e, "model download task panicked"),
+                Ok(Err(e)) => {
+                    error!(error = %e, "model download failed");
+                    download_err = Some(e.to_string());
+                }
+                Err(e) => {
+                    error!(error = %e, "model download task panicked");
+                    download_err = Some(e.to_string());
+                }
             }
         }
 
         if !live_ok && !final_ok {
+            let msg = match download_err {
+                Some(e) => format!(
+                    "Failed to download ASR models into {}: {e}",
+                    models_root_bg.display()
+                ),
+                None => format!(
+                    "ASR models unavailable in {}",
+                    models_root_bg.display()
+                ),
+            };
             ctrl_for_models
-                .set_phase(
-                    ControllerPhase::MissingModels,
-                    format!(
-                        "Models missing in {} — run `dictate download-models`",
-                        models_root_bg.display()
-                    ),
-                )
+                .set_phase(ControllerPhase::Failed, msg)
                 .await;
-            warn!(
-                dir = %models_root_bg.display(),
-                "no ASR models found; run `dictate download-models`"
-            );
             return;
         }
+
+        ctrl_for_models
+            .set_phase(ControllerPhase::Loading, "Loading ASR models…")
+            .await;
 
         let mut loaded_any = false;
         if live_ok {

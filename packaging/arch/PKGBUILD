@@ -1,0 +1,84 @@
+# Maintainer: t0ggl
+
+pkgname=dictate-linux
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Local, real-time push-to-talk dictation for Linux Wayland'
+arch=('x86_64')
+url='https://github.com/t0ggl/dictate-linux'
+license=('MIT')
+depends=(
+  'cairo'
+  'gcc-libs'
+  'glibc'
+  'libevdev'
+  'pango'
+  'pipewire-audio'
+  'wayland'
+  'wireplumber'
+  'wl-clipboard'
+)
+makedepends=(
+  'cargo'
+  'cmake'
+  'pkgconf'
+)
+optdepends=(
+  'hyprland: automatic active-window terminal detection for Ctrl+Shift+V paste'
+  'sound-theme-freedesktop: default start/stop/cancel audio cues'
+  'wtype: fallback virtual-keyboard paste support'
+)
+install="${pkgname}.install"
+# Builds directly from this local checkout (repo is private).
+source=()
+sha256sums=()
+options=('!lto')
+
+_repo_root() {
+  printf '%s\n' "$(cd "${startdir}/../.." && pwd)"
+}
+
+prepare() {
+  local root
+  root="$(_repo_root)"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked \
+    --manifest-path "${root}/Cargo.toml" \
+    --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  local root
+  root="$(_repo_root)"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="${srcdir}/target"
+  cargo build --frozen --release \
+    --manifest-path "${root}/Cargo.toml"
+}
+
+check() {
+  local root
+  root="$(_repo_root)"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="${srcdir}/target"
+  cargo test --frozen \
+    --manifest-path "${root}/Cargo.toml"
+}
+
+package() {
+  local root
+  root="$(_repo_root)"
+
+  install -Dm755 "${srcdir}/target/release/dictate" "${pkgdir}/usr/bin/dictate"
+
+  # Install the systemd user unit pointing at /usr/bin/dictate.
+  install -Dm644 "${root}/systemd/dictate.service" \
+    "${pkgdir}/usr/lib/systemd/user/dictate.service"
+  sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/dictate daemon|' \
+    "${pkgdir}/usr/lib/systemd/user/dictate.service"
+
+  install -Dm644 "${root}/config/config.example.toml" \
+    "${pkgdir}/usr/share/doc/${pkgname}/config.example.toml"
+  install -Dm644 "${root}/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

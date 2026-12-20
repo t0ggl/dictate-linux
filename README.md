@@ -52,6 +52,24 @@ cargo build --release
 install -Dm755 target/release/dictate ~/.local/bin/dictate
 ```
 
+### Arch Linux package (`PKGBUILD`)
+
+To install `/usr/bin/dictate` and `/usr/lib/systemd/user/dictate.service` via pacman:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Then enable the user service:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now dictate.service
+```
+
+The manual `systemd/dictate.service` unit points at `%h/.local/bin/dictate`, while the Arch package rewrites `ExecStart=` to `/usr/bin/dictate daemon`.
+
 Make sure your user is in the `input` group if using the `evdev` talk key:
 
 ```sh

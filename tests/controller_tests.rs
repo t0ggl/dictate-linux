@@ -1,0 +1,390 @@
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use dictate_linux::asr::{AsrError, FinalAsrEngine, LiveAsrEngine, TranscriptCallback};
+use dictate_linux::audio::{
+    AudioCapture, AudioChunkCallback, AudioDucker, AudioError, LevelCallback, SoundPlayer,
+    VolumeBackend,
+};
+use dictate_linux::config::{Config, InjectMode};
+use dictate_linux::controller::{ControllerDeps, ControllerPhase, DictateController};
+use dictate_linux::history::HistoryStore;
+use dictate_linux::hotkey::HotkeyEvent;
+use dictate_linux::inject::{InjectError, InjectMethod, InjectResult, Injector};
+use dictate_linux::overlay::{Overlay, OverlayState};
+use dictate_linux::vocabulary::Vocabulary;
+
+struct FakeAudio {
+    samples: Vec<f32>,
+    fail_start: Mutex<Option<AudioError>>,
+    starts: Mutex<usize>,
+    stops: Mutex<usize>,
+}
+
+impl FakeAudio {
+    fn new(samples: Vec<f32>) -> Self {
+        Self {
+            samples,
+            fail_start: Mutex::new(None),
+            starts: Mutex::new(0),
+            stops: Mutex::new(0),
+        }
+    }
+}
+
+#[async_trait]
+impl AudioCapture for FakeAudio {
+    async fn start(
+        &self,
+        on_chunk: AudioChunkCallback,
+        on_level: LevelCallback,
+    ) -> Result<(), AudioError> {
+        *self.starts.lock().unwrap() += 1;
+        if let Some(err) = self.fail_start.lock().unwrap().take() {
+            return Err(err);
+        }
+        on_chunk(&self.samples);
+        on_level(0.5);
+        Ok(())
+    }
+
+    async fn stop(&self) -> Vec<f32> {
+        *self.stops.lock().unwrap() += 1;
+        self.samples.clone()
+    }
+}
+
+struct FakeLiveAsr {
+    ready: Mutex<bool>,
+    text: Mutex<String>,
+    cancelled: Mutex<usize>,
+}
+
+#[async_trait]
+impl LiveAsrEngine for FakeLiveAsr {
+    async fn is_ready(&self) -> bool {
+        *self.ready.lock().unwrap()
+    }
+    async fn begin(&self, on_change: TranscriptCallback) {
+        let t = self.text.lock().unwrap().clone();
+        if !t.is_empty() {
+            on_change(t, String::new());
+        }
+    }
+    fn feed(&self, _samples: &[f32]) {}
+    async fn finish(&self) -> String {
+        self.text.lock().unwrap().clone()
+    }
+    async fn cancel(&self) {
+        *self.cancelled.lock().unwrap() += 1;
+    }
+    async fn unload(&self) {
+        *self.ready.lock().unwrap() = false;
+    }
+}
+
+struct FakeFinalAsr {
+    ready: Mutex<bool>,
+    result: Mutex<Result<String, AsrError>>,
+}
+
+#[async_trait]
+impl FinalAsrEngine for FakeFinalAsr {
+    fn engine_id(&self) -> &str {
+        "fake-final"
+    }
+    async fn is_ready(&self) -> bool {
+        *self.ready.lock().unwrap()
+    }
+    async fn transcribe(&self, _samples: &[f32]) -> Result<String, AsrError> {
+        match &*self.result.lock().unwrap() {
+            Ok(s) => Ok(s.clone()),
+            Err(e) => Err(AsrError::Engine(e.to_string())),
+        }
+    }
+    async fn unload(&self) {
+        *self.ready.lock().unwrap() = false;
+    }
+}
+
+#[derive(Default)]
+struct FakeInjector {
+    inserted: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl Injector for FakeInjector {
+    async fn inject(
+        &self,
+        text: &str,
+        _mode: InjectMode,
+        _press_return: bool,
+        _restore_clipboard: bool,
+    ) -> Result<InjectResult, InjectError> {
+        self.inserted.lock().unwrap().push(text.to_owned());
+        Ok(InjectResult {
+            method: InjectMethod::Ime,
+            clipboard_restored: false,
+        })
+    }
+}
+
+#[derive(Default)]
+struct FakeOverlay {
+    shown: Mutex<usize>,
+    hidden: Mutex<usize>,
+}
+
+impl Overlay for FakeOverlay {
+    fn show(&self, _state: OverlayState) {
+        *self.shown.lock().unwrap() += 1;
+    }
+    fn update(&self, _state: OverlayState) {}
+    fn hide(&self) {
+        *self.hidden.lock().unwrap() += 1;
+    }
+}
+
+#[derive(Default)]
+struct FakeSounds {
+    events: Mutex<Vec<&'static str>>,
+}
+
+impl SoundPlayer for FakeSounds {
+    fn play_start(&self) {
+        self.events.lock().unwrap().push("start");
+    }
+    fn play_stop(&self) {
+        self.events.lock().unwrap().push("stop");
+    }
+    fn play_cancel(&self) {
+        self.events.lock().unwrap().push("cancel");
+    }
+}
+
+struct FakeVol(Mutex<f32>);
+
+#[async_trait]
+impl VolumeBackend for FakeVol {
+    async fn get_volume(&self) -> Option<f32> {
+        Some(*self.0.lock().unwrap())
+    }
+    async fn set_volume(&self, v: f32) -> Result<(), String> {
+        *self.0.lock().unwrap() = v;
+        Ok(())
+    }
+}
+
+struct Harness {
+    ctrl: DictateController,
+    audio: Arc<FakeAudio>,
+    live: Arc<FakeLiveAsr>,
+    final_asr: Arc<FakeFinalAsr>,
+    injector: Arc<FakeInjector>,
+    overlay: Arc<FakeOverlay>,
+    sounds: Arc<FakeSounds>,
+    history: HistoryStore,
+    _dir: tempfile::TempDir,
+}
+
+fn build_harness(mut cfg: Config) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    cfg.audio_retention_days = 0; // keep tests clean unless overridden
+    let audio = Arc::new(FakeAudio::new(vec![0.1f32; 3200]));
+    let live = Arc::new(FakeLiveAsr {
+        ready: Mutex::new(true),
+        text: Mutex::new("um live text".into()),
+        cancelled: Mutex::new(0),
+    });
+    let final_asr = Arc::new(FakeFinalAsr {
+        ready: Mutex::new(true),
+        result: Mutex::new(Ok("Um, final polished text.".into())),
+    });
+    let injector = Arc::new(FakeInjector::default());
+    let overlay = Arc::new(FakeOverlay::default());
+    let sounds = Arc::new(FakeSounds::default());
+    let ducker = AudioDucker::with_timing(Arc::new(FakeVol(Mutex::new(0.8))), Duration::ZERO, 2);
+    let history = HistoryStore::new(dir.path().to_path_buf());
+    let vocab_path = dir.path().join("vocabulary.txt");
+    std::fs::write(&vocab_path, "tmux: tumux\n").unwrap();
+    let vocab = Arc::new(RwLock::new(Vocabulary::load(&vocab_path).unwrap()));
+
+    let ctrl = DictateController::new(ControllerDeps {
+        config: cfg,
+        live: live.clone(),
+        final_asr: final_asr.clone(),
+        audio: audio.clone(),
+        ducker,
+        sounds: sounds.clone(),
+        overlay: overlay.clone(),
+        injector: injector.clone(),
+        history: history.clone(),
+        vocab,
+        vocab_path: Some(vocab_path),
+        hotkey: None,
+        on_ensure_loaded: None,
+    });
+
+    Harness {
+        ctrl,
+        audio,
+        live,
+        final_asr,
+        injector,
+        overlay,
+        sounds,
+        history,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+async fn hold_to_talk_records_polishes_cleans_and_inserts() {
+    let h = build_harness(Config::default());
+
+    h.ctrl.handle_hotkey(HotkeyEvent::Pressed).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Recording);
+    assert_eq!(*h.overlay.shown.lock().unwrap(), 1);
+
+    h.ctrl
+        .handle_hotkey(HotkeyEvent::Released {
+            held_for: Duration::from_millis(500),
+        })
+        .await;
+
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+    assert_eq!(
+        *h.injector.inserted.lock().unwrap(),
+        vec!["Final polished text.".to_owned()]
+    );
+    assert_eq!(*h.overlay.hidden.lock().unwrap(), 1);
+    assert_eq!(h.history.load().unwrap().len(), 1);
+    assert_eq!(
+        *h.sounds.events.lock().unwrap(),
+        vec!["start", "stop"]
+    );
+}
+
+#[tokio::test]
+async fn tap_locks_hands_free_and_second_press_finishes() {
+    let h = build_harness(Config::default());
+
+    // Tap (< 350 ms) locks hands-free.
+    h.ctrl.handle_hotkey(HotkeyEvent::Pressed).await;
+    h.ctrl
+        .handle_hotkey(HotkeyEvent::Released {
+            held_for: Duration::from_millis(120),
+        })
+        .await;
+    let st = h.ctrl.status().await;
+    assert_eq!(st.phase, ControllerPhase::Recording);
+    assert!(st.locked);
+
+    // Second press finishes hands-free recording.
+    h.ctrl.handle_hotkey(HotkeyEvent::Pressed).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+    assert_eq!(h.injector.inserted.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn modifier_interrupt_cancels_quietly_without_inserting() {
+    let h = build_harness(Config::default());
+
+    h.ctrl.handle_hotkey(HotkeyEvent::Pressed).await;
+    h.ctrl.handle_hotkey(HotkeyEvent::Interrupted).await;
+
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+    assert!(h.injector.inserted.lock().unwrap().is_empty());
+    assert_eq!(*h.live.cancelled.lock().unwrap(), 1);
+    assert_eq!(*h.sounds.events.lock().unwrap(), vec!["start"]);
+}
+
+#[tokio::test]
+async fn escape_cancels_with_cue_while_recording_and_noop_when_idle() {
+    let h = build_harness(Config::default());
+
+    // Idle escape is ignored.
+    h.ctrl.handle_hotkey(HotkeyEvent::Escape).await;
+    assert!(h.sounds.events.lock().unwrap().is_empty());
+
+    // Recording escape cancels and plays cancel cue.
+    h.ctrl.handle_hotkey(HotkeyEvent::Pressed).await;
+    h.ctrl.handle_hotkey(HotkeyEvent::Escape).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+    assert!(h.injector.inserted.lock().unwrap().is_empty());
+    assert_eq!(*h.sounds.events.lock().unwrap(), vec!["start", "cancel"]);
+}
+
+#[tokio::test]
+async fn final_pass_failure_falls_back_to_live_text_with_vocab_and_cleanup() {
+    let h = build_harness(Config::default());
+    *h.live.text.lock().unwrap() = "uh open tumux".into();
+    *h.final_asr.result.lock().unwrap() = Err(AsrError::Engine("boom".into()));
+
+    h.ctrl.start_command().await.unwrap();
+    let out = h.ctrl.stop_recording().await.unwrap();
+    assert_eq!(out, "Open tmux");
+    assert_eq!(*h.injector.inserted.lock().unwrap(), vec!["Open tmux".to_owned()]);
+}
+
+#[tokio::test]
+async fn empty_transcript_inserts_nothing_and_skips_history() {
+    let h = build_harness(Config::default());
+    *h.live.text.lock().unwrap() = "um, uh".into();
+    *h.final_asr.result.lock().unwrap() = Ok("um, uh.".into());
+
+    h.ctrl.start_command().await.unwrap();
+    let out = h.ctrl.stop_recording().await;
+    assert_eq!(out, None);
+    assert!(h.injector.inserted.lock().unwrap().is_empty());
+    assert!(h.history.load().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn mic_failure_recovers_to_failed_status_and_allows_retry() {
+    let h = build_harness(Config::default());
+    *h.audio.fail_start.lock().unwrap() = Some(AudioError::TimedOut);
+
+    let err = h.ctrl.start_command().await.unwrap_err();
+    assert!(err.contains("didn't start"));
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Failed);
+    assert_eq!(*h.overlay.shown.lock().unwrap(), 0);
+
+    // Retry succeeds cleanly.
+    h.ctrl.start_command().await.unwrap();
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Recording);
+    h.ctrl.cancel_recording(true).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+}
+
+#[tokio::test]
+async fn idle_unload_clears_ready_flags_and_updates_phase() {
+    let h = build_harness(Config::default());
+    assert!(h.ctrl.unload_models().await);
+    let st = h.ctrl.status().await;
+    assert_eq!(st.phase, ControllerPhase::Unloaded);
+    assert!(!st.live_ready);
+    assert!(!st.final_ready);
+}
+
+#[tokio::test]
+async fn hands_free_timeout_auto_finishes_recording() {
+    let h = build_harness(Config::default());
+    h.ctrl.set_hands_free_limit(Duration::from_millis(40)).await;
+
+    h.ctrl.handle_hotkey(HotkeyEvent::Pressed).await;
+    h.ctrl
+        .handle_hotkey(HotkeyEvent::Released {
+            held_for: Duration::from_millis(100),
+        })
+        .await;
+    assert!(h.ctrl.status().await.locked);
+
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+    assert_eq!(
+        *h.injector.inserted.lock().unwrap(),
+        vec!["Final polished text.".to_owned()]
+    );
+}

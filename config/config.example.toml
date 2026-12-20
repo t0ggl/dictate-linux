@@ -1,0 +1,62 @@
+# dictate-linux configuration
+# Copy to ~/.config/dictate/config.toml and adjust as desired.
+# All values shown below are the defaults.
+
+# Seconds of inactivity before unloading models or exiting (0 = stay warm forever).
+idle_timeout = 0
+# What to do when idle_timeout triggers: "unload" | "exit".
+idle_action = "unload"
+
+# Text insertion mode: "auto" | "ime" | "clipboard" | "paste".
+# "auto" uses zwp_input_method_manager_v2 when the focused app has an active
+# text input and falls back to clipboard + virtual-keyboard paste otherwise.
+inject_mode = "auto"
+restore_clipboard = true
+clipboard_restore_delay_ms = 600
+press_return = false
+
+# Text cleanup
+remove_fillers = true
+
+# Feedback
+sounds = true
+duck_audio = true
+duck_level = 20
+
+# Hotkey (evdev)
+evdev_enabled = true
+# "right-alt" | "right-ctrl" | "right-shift" | "right-super"
+talk_key = "right-alt"
+hold_threshold_ms = 350
+paste_last_shortcut = true
+hands_free_limit_minutes = 10
+
+# Audio capture (PipeWire)
+# Empty = system default microphone. Use `pactl list sources short` or
+# `pw-cli ls Node` to find a node name.
+input_device = ""
+audio_timeout_ms = 3000
+
+# Speech recognition (ONNX Runtime CPU)
+live_model = "nemotron-560ms"
+# "parakeet-v2" (English) | "parakeet-v3" (25 languages)
+final_model = "parakeet-v3"
+final_pass = true
+early_words = true
+# Set to true to auto-download missing models on daemon startup.
+auto_download_models = false
+# ONNX Runtime intra-op threads (0 = runtime default).
+ort_threads = 0
+# Optional custom model cache path:
+# models_dir = "/home/user/.local/share/dictate/models"
+# Optional custom socket path:
+# socket_path = "/run/user/1000/dictate.sock"
+
+# History & WAV retention (days). 0 = delete all / do not save audio, -1 = keep forever.
+audio_retention_days = 30
+
+# Overlay (zwlr_layer_shell_v1)
+overlay_enabled = true
+
+# Extra window classes treated as terminals for Ctrl+Shift+V paste (optional).
+terminal_classes = []

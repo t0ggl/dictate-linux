@@ -21,6 +21,9 @@ remove_fillers = true
 # Feedback
 sounds = true
 duck_audio = true
+# "streams" ducks per-app playback streams (no desktop volume OSD popup);
+# "sink" ducks the master output sink via wpctl.
+duck_mode = "streams"
 duck_level = 20
 
 # Hotkey (evdev)

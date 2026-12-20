@@ -176,6 +176,17 @@ fn env_path(key: &str) -> Option<PathBuf> {
     }
 }
 
+/// What `AudioDucker` lowers while recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DuckMode {
+    /// Duck individual PipeWire/Pulse playback streams (`pactl`), avoiding desktop volume OSD popups.
+    #[default]
+    Streams,
+    /// Duck the default output sink (`wpctl`), matching macOS behavior (triggers desktop volume OSDs).
+    Sink,
+}
+
 /// Top-level configuration loaded from `~/.config/dictate/config.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -210,8 +221,10 @@ pub struct Config {
     pub input_device: String,
     /// PipeWire capture start/stop timeout guard (ms).
     pub audio_timeout_ms: u64,
-    /// Fade default output sink volume down while recording.
+    /// Fade output audio down while recording.
     pub duck_audio: bool,
+    /// Whether to duck per-app playback streams (`"streams"`) or the master output sink (`"sink"`).
+    pub duck_mode: DuckMode,
     /// Output volume percentage (0..=100) while ducked.
     pub duck_level: u8,
     /// Re-run the final model over the first ~2.5 s so words appear earlier.
@@ -255,6 +268,7 @@ impl Default for Config {
             input_device: String::new(),
             audio_timeout_ms: 3_000,
             duck_audio: true,
+            duck_mode: DuckMode::Streams,
             duck_level: 20,
             early_words: true,
             final_pass: true,

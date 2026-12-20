@@ -12,6 +12,7 @@ depends=(
   'gcc-libs'
   'glibc'
   'libevdev'
+  'libpulse'
   'pango'
   'pipewire-audio'
   'wayland'

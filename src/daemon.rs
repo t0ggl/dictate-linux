@@ -7,9 +7,11 @@ use tracing::{error, info, warn};
 use crate::asr::models::{download_model, final_model_spec, is_model_present, live_model_spec, model_dir};
 use crate::asr::parakeet::{init_ort_config, NemotronLiveEngine, ParakeetFinalEngine};
 use crate::asr::{BridgedLiveEngine, FinalAsrEngine, LiveAsrEngine, PeekLiveEngine};
-use crate::audio::pipewire::{PipeWireCapture, PwPlaySoundPlayer, WpctlVolumeBackend};
+use crate::audio::pipewire::{
+    PactlStreamVolumeBackend, PipeWireCapture, PwPlaySoundPlayer, WpctlVolumeBackend,
+};
 use crate::audio::{AudioDucker, SoundPlayer};
-use crate::config::{AppPaths, Config, IdleAction};
+use crate::config::{AppPaths, Config, DuckMode, IdleAction};
 use crate::controller::{futures_like, ControllerDeps, ControllerPhase, DictateController};
 use crate::history::HistoryStore;
 use crate::hotkey::{EvdevHotkeyBackend, HotkeyBackend, HotkeyEvent};
@@ -76,7 +78,10 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
         config.input_device.clone(),
         Duration::from_millis(config.audio_timeout_ms),
     ));
-    let ducker = AudioDucker::new(Arc::new(WpctlVolumeBackend));
+    let ducker = match config.duck_mode {
+        DuckMode::Streams => AudioDucker::new_streams(Arc::new(PactlStreamVolumeBackend)),
+        DuckMode::Sink => AudioDucker::new(Arc::new(WpctlVolumeBackend)),
+    };
     let sounds: Arc<dyn SoundPlayer> = Arc::new(PwPlaySoundPlayer);
 
     // Initialize shared ONNX Runtime environment & ASR engines.

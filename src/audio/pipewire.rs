@@ -7,7 +7,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tracing::{debug, warn};
 
-use crate::audio::{AudioCapture, AudioChunkCallback, AudioError, LevelCallback, SoundPlayer, VolumeBackend};
+use crate::audio::{
+    AudioCapture, AudioChunkCallback, AudioError, LevelCallback, SoundPlayer, StreamInfo,
+    StreamVolumeBackend, VolumeBackend,
+};
 use crate::config::SAMPLE_RATE;
 
 /// Fresh `pw-record` PipeWire stream per recording (16 kHz mono f32 raw PCM).
@@ -297,6 +300,123 @@ pub fn parse_wpctl_volume(output: &str) -> Option<f32> {
     let num = after.split_whitespace().next()?;
     let val: f32 = num.parse().ok()?;
     Some(val.clamp(0.0, 1.5))
+}
+
+/// Per-stream output volume backend via `pactl --format=json list sink-inputs`.
+///
+/// Ducking individual playback streams instead of `@DEFAULT_AUDIO_SINK@` avoids triggering
+/// desktop shell volume OSDs (e.g. DMS, SwayOSD, KDE OSD) and leaves event/notification cues
+/// and `dictate`'s own start/stop chimes untouched.
+#[derive(Debug, Default)]
+pub struct PactlStreamVolumeBackend;
+
+#[async_trait]
+impl StreamVolumeBackend for PactlStreamVolumeBackend {
+    async fn list_streams(&self) -> Vec<StreamInfo> {
+        let output = tokio::time::timeout(
+            Duration::from_millis(500),
+            tokio::process::Command::new("pactl")
+                .args(["--format=json", "list", "sink-inputs"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output(),
+        )
+        .await;
+        let Ok(Ok(output)) = output else {
+            return Vec::new();
+        };
+        if !output.status.success() {
+            return Vec::new();
+        }
+        parse_pactl_sink_inputs(&String::from_utf8_lossy(&output.stdout))
+    }
+
+    async fn get_stream_volume(&self, id: u32) -> Option<f32> {
+        self.list_streams()
+            .await
+            .into_iter()
+            .find(|s| s.id == id)
+            .map(|s| s.volume)
+    }
+
+    async fn set_stream_volume(&self, id: u32, volume: f32) -> Result<(), String> {
+        let pct = (volume.clamp(0.0, 1.5) * 100.0).round() as u32;
+        let status = tokio::time::timeout(
+            Duration::from_millis(500),
+            tokio::process::Command::new("pactl")
+                .args(["set-sink-input-volume", &id.to_string(), &format!("{pct}%")])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status(),
+        )
+        .await
+        .map_err(|_| "pactl set-sink-input-volume timed out".to_owned())?
+        .map_err(|e| format!("failed to run pactl: {e}"))?;
+        if !status.success() {
+            return Err(format!("pactl exited with {status}"));
+        }
+        Ok(())
+    }
+}
+
+/// Parses `pactl --format=json list sink-inputs`, skipping event sounds and `pw-play`/`dictate` cues.
+pub fn parse_pactl_sink_inputs(json: &str) -> Vec<StreamInfo> {
+    let Ok(items) = serde_json::from_str::<Vec<serde_json::Value>>(json) else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|item| {
+            let id = item.get("index")?.as_u64()? as u32;
+            let props = item.get("properties");
+            if let Some(p) = props {
+                let role = p
+                    .get("media.role")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if role == "event" {
+                    return None;
+                }
+                let app = p
+                    .get("application.name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let node = p
+                    .get("node.name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if app.contains("pw-play")
+                    || app.contains("dictate")
+                    || node.contains("pw-play")
+                    || node.contains("dictate")
+                {
+                    return None;
+                }
+            }
+            let volume = parse_pactl_volume_map(item.get("volume")?)?;
+            Some(StreamInfo { id, volume })
+        })
+        .collect()
+}
+
+fn parse_pactl_volume_map(vol: &serde_json::Value) -> Option<f32> {
+    let map = vol.as_object()?;
+    let mut sum = 0.0f32;
+    let mut count = 0usize;
+    for ch in map.values() {
+        if let Some(raw) = ch.get("value").and_then(|v| v.as_u64()) {
+            // PA_VOLUME_NORM = 65536
+            sum += raw as f32 / 65_536.0;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some((sum / count as f32).clamp(0.0, 1.5))
 }
 
 /// Subtle sound cues played via `pw-play` using freedesktop stereo sounds when present.

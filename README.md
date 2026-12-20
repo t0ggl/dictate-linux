@@ -24,7 +24,7 @@ Inspired by the macOS `dictate` app: hold a talk key (or toggle from a composito
   - `Hotkey`: passive `evdev` listener (tracks right-Alt independently of left-Alt, hold ≥ 350 ms vs tap < 350 ms hands-free lock, modifier interrupt cancels quietly, `Esc` cancels while recording, optional `Ctrl+Alt+V` paste-last) plus Unix socket IPC for compositor shortcuts.
 - **Audio & feedback**:
   - Fresh `pw-record` PipeWire capture stream per recording (16 kHz mono f32, mic level meter, 3 s start/stop timeout guard with stuck tracking so device swaps never freeze the daemon).
-  - Optional `wpctl` output ducking (fades down on start, restores on stop/cancel/exit, skips near-zero initial volumes, leaves volume alone if adjusted manually while ducked).
+  - Optional audio ducking (`duck_mode = "streams"` default via `pactl` so desktop volume OSDs stay silent and cues aren't ducked, or `"sink"` via `wpctl`; fades down on start, restores on stop/cancel/exit, skips near-zero initial volumes, leaves volume alone if adjusted manually while ducked).
   - Optional start/stop/cancel cues via `pw-play`.
 - **Config, vocabulary & history (XDG dirs)**:
   - `~/.config/dictate/config.toml` (run `dictate example-config` for documented defaults).

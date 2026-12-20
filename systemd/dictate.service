@@ -1,0 +1,15 @@
+[Unit]
+Description=dictate-linux local push-to-talk dictation daemon
+Documentation=https://github.com/t0ggl/dictate-linux
+After=graphical-session.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/dictate daemon
+Restart=on-failure
+RestartSec=2
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=graphical-session.target

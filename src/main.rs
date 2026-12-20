@@ -3,7 +3,9 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
-use dictate_linux::asr::models::{download_model, final_model_spec, live_model_spec};
+use dictate_linux::asr::models::{
+    download_model_with_progress, final_model_spec, live_model_spec, DownloadProgress,
+};
 use dictate_linux::config::{AppPaths, Config};
 use dictate_linux::daemon::run_daemon;
 use dictate_linux::ipc::{send_request, spawn_daemon_and_wait, IpcRequest};
@@ -62,8 +64,8 @@ async fn main() -> anyhow::Result<()> {
             let final_m = final_model_spec(config.final_model);
             println!("Downloading models to {} ...", models_root.display());
             tokio::task::spawn_blocking(move || {
-                download_model(&models_root, live)?;
-                download_model(&models_root, final_m)?;
+                download_model_with_progress(&models_root, live, DownloadProgress::Terminal)?;
+                download_model_with_progress(&models_root, final_m, DownloadProgress::Terminal)?;
                 Ok::<(), anyhow::Error>(())
             })
             .await??;

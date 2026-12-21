@@ -20,7 +20,8 @@ remove_fillers = true
 
 # Feedback
 sounds = true
-duck_audio = true
+# Disabled by default to avoid unexpected per-app volume changes.
+duck_audio = false
 # "streams" ducks per-app playback streams (no desktop volume OSD popup);
 # "sink" ducks the master output sink via wpctl.
 duck_mode = "streams"

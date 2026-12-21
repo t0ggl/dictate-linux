@@ -94,7 +94,7 @@ See [config/config.example.toml](config/config.example.toml) for all options and
 
 - **Injection** (`inject_mode = "auto" | "ime" | "clipboard" | "paste"`): how text reaches the focused app. `auto` tries input-method commit first and falls back to clipboard + paste, restoring your previous clipboard after about 0.6 s. Terminal windows are detected and pasted with `Ctrl+Shift+V`; other apps use `Ctrl+V`.
 - **Final model** (`final_model = "parakeet-v3"` for 25 languages, or `"parakeet-v2"` for English-only). The streaming model and final model are loaded automatically.
-- **Audio ducking** (`duck_mode = "streams"` by default): lowers playback volume while recording and restores it afterwards. Stream-level ducking avoids the desktop volume OSD. Use `"sink"` for `wpctl` sink ducking or disable it.
+- **Audio ducking** (disabled by default; `duck_audio = false`): optionally lowers playback volume while recording and restores it afterwards. Set `duck_audio = true` to enable (`duck_mode = "streams"` by default to avoid the desktop volume OSD, or `"sink"` for `wpctl` sink ducking).
 - **Start/stop/cancel cues** played through `pw-play`.
 - **Lifecycle** (`idle_timeout` and `idle_action = "unload" | "exit"`): unload models or exit the daemon after inactivity.
 - **History and audio retention** in `~/.local/share/dictate/`: history is stored in `history.jsonl`, with optional `audio/*.wav` retention (`0` to disable, `-1` to keep forever, or a number of days).

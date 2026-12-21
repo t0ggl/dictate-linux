@@ -96,6 +96,7 @@ fn config_defaults_and_example_toml_are_valid() {
     assert_eq!(def.idle_timeout, 0);
     assert_eq!(def.idle_action, IdleAction::Unload);
     assert_eq!(def.final_model, FinalModel::ParakeetV3);
+    assert!(!def.duck_audio);
     assert!(def.validate().is_ok());
 
     let parsed = Config::parse_toml(Config::example_toml()).unwrap();

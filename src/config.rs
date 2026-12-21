@@ -267,7 +267,7 @@ impl Default for Config {
             hands_free_limit_minutes: 10,
             input_device: String::new(),
             audio_timeout_ms: 3_000,
-            duck_audio: true,
+            duck_audio: false,
             duck_mode: DuckMode::Streams,
             duck_level: 20,
             early_words: true,

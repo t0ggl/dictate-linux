@@ -22,6 +22,32 @@ systemctl --user daemon-reload
 systemctl --user enable --now dictate.service
 ```
 
+## Debian / Ubuntu (`debian/`)
+
+Install build dependencies:
+
+```sh
+sudo apt-get install build-essential cmake pkg-config dpkg \
+  libcairo2-dev libglib2.0-dev libevdev-dev libpango1.0-dev \
+  libssl-dev libwayland-dev wayland-protocols
+```
+
+Build the `.deb` package:
+
+```sh
+./packaging/debian/build-deb.sh
+```
+
+(Pass `--bin path/to/dictate` to package an already-built binary.)
+
+Install the built package:
+
+```sh
+sudo apt install ./packaging/debian/build/dictate-linux_*.deb
+systemctl --user daemon-reload
+systemctl --user enable --now dictate.service
+```
+
 ## Fedora (`fedora/`)
 
 Install build dependencies:

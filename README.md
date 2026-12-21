@@ -79,7 +79,7 @@ sudo usermod -aG input "$USER"
 # log out and back in for group membership to take effect
 ```
 
-The `evdev` listener is passive (it does not grab the keyboard), so a daemon crash can never lock you out. Pressing `Esc` cancels an active recording, though that keystroke is not swallowed from the focused application.
+When `/dev/uinput` is writable, `dictate` grabs keyboard devices (`EVIOCGRAB`) and re-emits non-swallowed events through a paired `uinput` virtual device so solo talk-key presses (e.g. Right Alt opening application menus), `Esc` while recording, and `Ctrl+Alt+V` do not leak into focused applications. If `/dev/uinput` is unavailable, it falls back automatically to passive monitoring.
 
 ## Configuration
 

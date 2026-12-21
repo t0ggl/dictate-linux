@@ -95,7 +95,8 @@ fn config_defaults_and_example_toml_are_valid() {
     assert_eq!(def.hold_threshold_ms, 350);
     assert_eq!(def.idle_timeout, 0);
     assert_eq!(def.idle_action, IdleAction::Unload);
-    assert_eq!(def.final_model, FinalModel::ParakeetV3);
+    assert_eq!(FinalModel::default(), FinalModel::CohereTranscribeNano);
+    assert_eq!(def.final_model, FinalModel::CohereTranscribeNano);
     assert!(!def.duck_audio);
     assert!(def.validate().is_ok());
 
@@ -124,6 +125,15 @@ fn config_overrides_and_validation_errors() {
     assert_eq!(cfg.duck_level, 35);
     assert_eq!(cfg.audio_retention_days, -1);
     assert_eq!(cfg.terminal_classes, vec!["my-term"]);
+
+    let parakeet_v3 = Config::parse_toml(r#"final_model = "parakeet-v3""#).unwrap();
+    assert_eq!(parakeet_v3.final_model, FinalModel::ParakeetV3);
+    assert_eq!(parakeet_v3.final_model.id(), "parakeet-tdt-0.6b-v3");
+    let cohere = Config::parse_toml(r#"final_model = "cohere-transcribe-nano""#).unwrap();
+    assert_eq!(cohere.final_model, FinalModel::CohereTranscribeNano);
+    assert_eq!(cohere.final_model.id(), "cohere-transcribe-2.0-nano");
+    let alias = Config::parse_toml(r#"final_model = "cohere-nano""#).unwrap();
+    assert_eq!(alias.final_model, FinalModel::CohereTranscribeNano);
 
     assert!(Config::parse_toml("duck_level = 101").is_err());
     assert!(Config::parse_toml("hold_threshold_ms = 0").is_err());

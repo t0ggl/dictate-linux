@@ -78,13 +78,16 @@ impl TalkKey {
     }
 }
 
-/// Final-pass Parakeet TDT model variant.
+/// Final-pass ASR model variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum FinalModel {
     ParakeetV2,
-    #[default]
     ParakeetV3,
+    /// Cohere Transcribe 2.0 Nano (450M, 14 languages with auto-detect).
+    #[default]
+    #[serde(rename = "cohere-transcribe-nano", alias = "cohere-nano")]
+    CohereTranscribeNano,
 }
 
 impl FinalModel {
@@ -92,6 +95,7 @@ impl FinalModel {
         match self {
             FinalModel::ParakeetV2 => "parakeet-tdt-0.6b-v2",
             FinalModel::ParakeetV3 => "parakeet-tdt-0.6b-v3",
+            FinalModel::CohereTranscribeNano => "cohere-transcribe-2.0-nano",
         }
     }
 }
@@ -229,11 +233,11 @@ pub struct Config {
     pub duck_level: u8,
     /// Re-run the final model over the first ~2.5 s so words appear earlier.
     pub early_words: bool,
-    /// Run the final Parakeet TDT pass over the full recording on stop.
+    /// Run the final-pass ASR model over the full recording on stop.
     pub final_pass: bool,
     /// Live streaming model.
     pub live_model: LiveModel,
-    /// Final-pass model (`"parakeet-v2"` or `"parakeet-v3"`).
+    /// Final-pass model (`"parakeet-v2"`, `"parakeet-v3"`, or `"cohere-transcribe-nano"`).
     pub final_model: FinalModel,
     /// Optional custom models directory (overrides `~/.local/share/dictate/models`).
     pub models_dir: Option<PathBuf>,
@@ -273,7 +277,7 @@ impl Default for Config {
             early_words: true,
             final_pass: true,
             live_model: LiveModel::Nemotron560ms,
-            final_model: FinalModel::ParakeetV3,
+            final_model: FinalModel::CohereTranscribeNano,
             models_dir: None,
             socket_path: None,
             audio_retention_days: 30,

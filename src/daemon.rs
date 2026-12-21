@@ -4,6 +4,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, Notify};
 use tracing::{error, info, warn};
 
+use crate::asr::cohere::CohereFinalEngine;
 use crate::asr::models::{download_model, final_model_spec, is_model_present, live_model_spec, model_dir};
 use crate::asr::parakeet::{init_ort_config, NemotronLiveEngine, ParakeetFinalEngine};
 use crate::asr::{BridgedLiveEngine, FinalAsrEngine, LiveAsrEngine, PeekLiveEngine};
@@ -11,7 +12,7 @@ use crate::audio::pipewire::{
     PactlStreamVolumeBackend, PipeWireCapture, PwPlaySoundPlayer, WpctlVolumeBackend,
 };
 use crate::audio::{AudioDucker, SoundPlayer};
-use crate::config::{AppPaths, Config, DuckMode, IdleAction};
+use crate::config::{AppPaths, Config, DuckMode, FinalModel, IdleAction};
 use crate::controller::{futures_like, ControllerDeps, ControllerPhase, DictateController};
 use crate::history::HistoryStore;
 use crate::hotkey::{EvdevHotkeyBackend, HotkeyBackend, HotkeyEvent};
@@ -93,13 +94,19 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
     let final_dir = model_dir(&models_root, final_spec);
 
     let nemotron = Arc::new(NemotronLiveEngine::new(live_dir.clone(), exec_cfg.clone()));
-    let parakeet = Arc::new(ParakeetFinalEngine::new(
-        final_spec.id,
-        final_dir.clone(),
-        exec_cfg,
-    ));
+    let final_asr: Arc<dyn FinalAsrEngine> = match config.final_model {
+        FinalModel::ParakeetV2 | FinalModel::ParakeetV3 => Arc::new(ParakeetFinalEngine::new(
+            final_spec.id,
+            final_dir.clone(),
+            exec_cfg,
+        )),
+        FinalModel::CohereTranscribeNano => Arc::new(CohereFinalEngine::new(
+            final_spec.id,
+            final_dir.clone(),
+            exec_cfg,
+        )),
+    };
 
-    let final_asr: Arc<dyn FinalAsrEngine> = parakeet.clone();
     let peek_bridge: Arc<dyn LiveAsrEngine> = Arc::new(PeekLiveEngine::new(final_asr.clone()));
     let early_words = config.early_words;
     let live_asr: Arc<dyn LiveAsrEngine> = Arc::new(BridgedLiveEngine::new(
@@ -109,10 +116,10 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
     ));
 
     let nemotron_loader = nemotron.clone();
-    let parakeet_loader = parakeet.clone();
+    let final_loader = final_asr.clone();
     let on_ensure_loaded = Arc::new(move || -> futures_like::BoxFuture {
         let n = nemotron_loader.clone();
-        let p = parakeet_loader.clone();
+        let p = final_loader.clone();
         Box::pin(async move {
             let _ = n.ensure_loaded().await;
             let _ = p.ensure_loaded().await;
@@ -122,7 +129,7 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
     let controller = DictateController::new(ControllerDeps {
         config: config.clone(),
         live: live_asr,
-        final_asr,
+        final_asr: final_asr.clone(),
         audio,
         ducker,
         sounds,
@@ -164,6 +171,7 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
         .await;
     let ctrl_for_models = controller.clone();
     let models_root_bg = models_root.clone();
+    let final_for_models = final_asr.clone();
     let talk_key_label = config.talk_key.short_label().to_owned();
     tokio::spawn(async move {
         let mut live_ok = is_model_present(&models_root_bg, live_spec);
@@ -230,9 +238,9 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
             }
         }
         if final_ok {
-            match parakeet.ensure_loaded().await {
+            match final_for_models.ensure_loaded().await {
                 Ok(()) => loaded_any = true,
-                Err(e) => error!(error = %e, "failed to load Parakeet TDT model"),
+                Err(e) => error!(error = %e, "failed to load final ASR model"),
             }
         }
 

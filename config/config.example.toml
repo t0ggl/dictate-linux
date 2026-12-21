@@ -43,8 +43,8 @@ audio_timeout_ms = 3000
 
 # Speech recognition (ONNX Runtime CPU)
 live_model = "nemotron-560ms"
-# "parakeet-v2" (English) | "parakeet-v3" (25 languages)
-final_model = "parakeet-v3"
+# "cohere-transcribe-nano" (default, 14 languages, auto-detect) | "parakeet-v3" (25 languages) | "parakeet-v2" (English)
+final_model = "cohere-transcribe-nano"
 final_pass = true
 early_words = true
 # ONNX Runtime intra-op threads (0 = runtime default).

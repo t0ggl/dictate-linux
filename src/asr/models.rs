@@ -82,6 +82,35 @@ pub const PARAKEET_TDT_V3_INT8: ModelSpec = ModelSpec {
     ],
 };
 
+/// Cohere Transcribe 2.0 Nano (450M, 14 languages, INT8 ONNX export for `parakeet-rs`).
+/// Model weights by Cohere Labs (Apache 2.0); ONNX conversion by `altunenes/parakeet-rs`.
+pub const COHERE_TRANSCRIBE_NANO_INT8: ModelSpec = ModelSpec {
+    id: "cohere-transcribe-2.0-nano",
+    repo_url: "https://huggingface.co/altunenes/parakeet-rs/tree/main/cohere-transcribe-2.0-nano",
+    files: &[
+        ModelFile {
+            filename: "encoder_model_quantized.onnx",
+            url: "https://huggingface.co/altunenes/parakeet-rs/resolve/main/cohere-transcribe-2.0-nano/encoder_model_quantized.onnx",
+        },
+        ModelFile {
+            filename: "encoder_model_quantized.onnx.data",
+            url: "https://huggingface.co/altunenes/parakeet-rs/resolve/main/cohere-transcribe-2.0-nano/encoder_model_quantized.onnx.data",
+        },
+        ModelFile {
+            filename: "decoder_model_merged_quantized.onnx",
+            url: "https://huggingface.co/altunenes/parakeet-rs/resolve/main/cohere-transcribe-2.0-nano/decoder_model_merged_quantized.onnx",
+        },
+        ModelFile {
+            filename: "decoder_model_merged_quantized.onnx.data",
+            url: "https://huggingface.co/altunenes/parakeet-rs/resolve/main/cohere-transcribe-2.0-nano/decoder_model_merged_quantized.onnx.data",
+        },
+        ModelFile {
+            filename: "tokenizer.json",
+            url: "https://huggingface.co/altunenes/parakeet-rs/resolve/main/cohere-transcribe-2.0-nano/tokenizer.json",
+        },
+    ],
+};
+
 pub fn live_model_spec(model: LiveModel) -> &'static ModelSpec {
     match model {
         LiveModel::Nemotron560ms => &NEMOTRON_560MS_INT8,
@@ -92,6 +121,7 @@ pub fn final_model_spec(model: FinalModel) -> &'static ModelSpec {
     match model {
         FinalModel::ParakeetV2 => &PARAKEET_TDT_V2_INT8,
         FinalModel::ParakeetV3 => &PARAKEET_TDT_V3_INT8,
+        FinalModel::CohereTranscribeNano => &COHERE_TRANSCRIBE_NANO_INT8,
     }
 }
 

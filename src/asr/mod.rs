@@ -1,3 +1,4 @@
+pub mod cohere;
 pub mod models;
 pub mod parakeet;
 
@@ -41,6 +42,10 @@ pub trait LiveAsrEngine: Send + Sync {
 pub trait FinalAsrEngine: Send + Sync {
     fn engine_id(&self) -> &str;
     async fn is_ready(&self) -> bool;
+    /// Loads the model if it is not already loaded.
+    async fn ensure_loaded(&self) -> Result<(), AsrError> {
+        Ok(())
+    }
     /// Transcribes a complete 16 kHz mono f32 buffer.
     async fn transcribe(&self, samples: &[f32]) -> Result<String, AsrError>;
     /// Optional quick peek over the first ~2.5 s for early words.

@@ -93,7 +93,7 @@ dictate example-config > ~/.config/dictate/config.toml
 See [config/config.example.toml](config/config.example.toml) for all options and their defaults. The config file controls:
 
 - **Injection** (`inject_mode = "auto" | "ime" | "clipboard" | "paste"`): how text reaches the focused app. `auto` tries input-method commit first and falls back to clipboard + paste, restoring your previous clipboard after about 0.6 s. Terminal windows are detected and pasted with `Ctrl+Shift+V`; other apps use `Ctrl+V`.
-- **Final model** (`final_model = "parakeet-v3"` for 25 languages, or `"parakeet-v2"` for English-only). The streaming model and final model are loaded automatically.
+- **Final model** (`final_model = "cohere-transcribe-nano"` by default for Cohere's 450M-parameter 14-language model with automatic language detection; `"parakeet-v3"` for 25 languages and `"parakeet-v2"` for English-only are also supported). The streaming model and final model are loaded automatically.
 - **Audio ducking** (disabled by default; `duck_audio = false`): optionally lowers playback volume while recording and restores it afterwards. Set `duck_audio = true` to enable (`duck_mode = "streams"` by default to avoid the desktop volume OSD, or `"sink"` for `wpctl` sink ducking).
 - **Start/stop/cancel cues** played through `pw-play`.
 - **Lifecycle** (`idle_timeout` and `idle_action = "unload" | "exit"`): unload models or exit the daemon after inactivity.

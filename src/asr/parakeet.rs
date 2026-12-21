@@ -218,19 +218,6 @@ impl ParakeetFinalEngine {
     pub fn load_blocking(&self) -> Result<(), AsrError> {
         load_parakeet(&self.engine_id, &self.model_dir, &self.exec_config, &self.model)
     }
-
-    pub async fn ensure_loaded(&self) -> Result<(), AsrError> {
-        if self.is_ready().await {
-            return Ok(());
-        }
-        let id = self.engine_id.clone();
-        let dir = self.model_dir.clone();
-        let cfg = self.exec_config.clone();
-        let slot = self.model.clone();
-        tokio::task::spawn_blocking(move || load_parakeet(&id, &dir, &cfg, &slot))
-            .await
-            .map_err(|e| AsrError::Engine(e.to_string()))?
-    }
 }
 
 fn load_parakeet(
@@ -258,6 +245,19 @@ impl FinalAsrEngine for ParakeetFinalEngine {
 
     async fn is_ready(&self) -> bool {
         self.model.lock().unwrap().is_some()
+    }
+
+    async fn ensure_loaded(&self) -> Result<(), AsrError> {
+        if self.is_ready().await {
+            return Ok(());
+        }
+        let id = self.engine_id.clone();
+        let dir = self.model_dir.clone();
+        let cfg = self.exec_config.clone();
+        let slot = self.model.clone();
+        tokio::task::spawn_blocking(move || load_parakeet(&id, &dir, &cfg, &slot))
+            .await
+            .map_err(|e| AsrError::Engine(e.to_string()))?
     }
 
     async fn transcribe(&self, samples: &[f32]) -> Result<String, AsrError> {

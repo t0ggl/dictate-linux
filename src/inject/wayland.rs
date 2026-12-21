@@ -3,7 +3,7 @@ use std::io::Write;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -20,7 +20,9 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboar
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
 use wayland_protocols_wlr::data_control::v1::client::zwlr_data_control_manager_v1::ZwlrDataControlManagerV1;
 
-use crate::inject::{ActiveWindowDetector, ClipboardBackend, ClipboardSnapshot, ImeBackend, InjectError, KeyEmitter};
+use crate::inject::{
+    ActiveWindowDetector, ClipboardBackend, ClipboardSnapshot, ImeBackend, InjectError, KeyEmitter,
+};
 
 /// Minimal US XKB keymap covering Control_L, Shift_L, v, and Return for virtual keyboard paste.
 const MINIMAL_XKB_KEYMAP: &str = r#"xkb_keymap {
@@ -276,7 +278,11 @@ impl WaylandHandle {
         if let (Some(seat), Some(vk_mgr)) = (&state.seat, &state.vk_manager) {
             let vk = vk_mgr.create_virtual_keyboard(seat, &qh, ());
             if let Ok((fd, size)) = create_keymap_memfd(MINIMAL_XKB_KEYMAP) {
-                vk.keymap(1 /* WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 */, fd.as_fd(), size);
+                vk.keymap(
+                    1, /* WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 */
+                    fd.as_fd(),
+                    size,
+                );
             }
             state.vk = Some(vk);
         }
@@ -590,7 +596,12 @@ impl WlClipboardBackend {
     }
 
     fn pick_mime(types: &[String]) -> Option<String> {
-        for preferred in ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING"] {
+        for preferred in [
+            "text/plain;charset=utf-8",
+            "text/plain",
+            "UTF8_STRING",
+            "STRING",
+        ] {
             if types.iter().any(|t| t == preferred) {
                 return Some(preferred.to_owned());
             }
@@ -635,17 +646,18 @@ impl ClipboardBackend for WlClipboardBackend {
 
         if let Some(mut stdin) = child.stdin.take() {
             use tokio::io::AsyncWriteExt;
-            stdin
-                .write_all(text.as_bytes())
-                .await
-                .map_err(|e| InjectError::Clipboard(format!("failed to write wl-copy stdin: {e}")))?;
+            stdin.write_all(text.as_bytes()).await.map_err(|e| {
+                InjectError::Clipboard(format!("failed to write wl-copy stdin: {e}"))
+            })?;
         }
         let status = tokio::time::timeout(Duration::from_secs(2), child.wait())
             .await
             .map_err(|_| InjectError::Clipboard("wl-copy timed out".into()))?
             .map_err(|e| InjectError::Clipboard(format!("wl-copy wait failed: {e}")))?;
         if !status.success() {
-            return Err(InjectError::Clipboard(format!("wl-copy exited with {status}")));
+            return Err(InjectError::Clipboard(format!(
+                "wl-copy exited with {status}"
+            )));
         }
         Ok(())
     }

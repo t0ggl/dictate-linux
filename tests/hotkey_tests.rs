@@ -143,14 +143,29 @@ fn ctrl_alt_v_emits_paste_last_when_enabled() {
 #[test]
 fn right_ctrl_shift_super_all_distinguish_sides() {
     for (tk, left, right) in [
-        (TalkKey::RightCtrl, KeyCode::KEY_LEFTCTRL, KeyCode::KEY_RIGHTCTRL),
-        (TalkKey::RightShift, KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT),
-        (TalkKey::RightSuper, KeyCode::KEY_LEFTMETA, KeyCode::KEY_RIGHTMETA),
+        (
+            TalkKey::RightCtrl,
+            KeyCode::KEY_LEFTCTRL,
+            KeyCode::KEY_RIGHTCTRL,
+        ),
+        (
+            TalkKey::RightShift,
+            KeyCode::KEY_LEFTSHIFT,
+            KeyCode::KEY_RIGHTSHIFT,
+        ),
+        (
+            TalkKey::RightSuper,
+            KeyCode::KEY_LEFTMETA,
+            KeyCode::KEY_RIGHTMETA,
+        ),
     ] {
         let mut d = HotkeyGestureDecoder::new(tk, false);
         let t0 = Instant::now();
         assert_eq!(d.handle_key(left, 1, t0), (None, false));
-        assert_eq!(d.handle_key(right, 1, t0), (Some(HotkeyEvent::Pressed), false));
+        assert_eq!(
+            d.handle_key(right, 1, t0),
+            (Some(HotkeyEvent::Pressed), false)
+        );
         assert_eq!(d.handle_key(left, 0, t0), (None, false));
         assert_eq!(
             d.handle_key(right, 0, t0 + Duration::from_millis(100)),

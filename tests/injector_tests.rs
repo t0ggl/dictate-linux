@@ -123,7 +123,10 @@ fn make_injector(
 #[tokio::test]
 async fn auto_prefers_ime_when_active_without_touching_clipboard() {
     let (inj, ime, clip, keys) = make_injector(true, Some("kitty"), Some("old"), vec![]);
-    let res = inj.inject("Hello!", InjectMode::Auto, false, true).await.unwrap();
+    let res = inj
+        .inject("Hello!", InjectMode::Auto, false, true)
+        .await
+        .unwrap();
     assert_eq!(res.method, InjectMethod::Ime);
     assert!(!res.clipboard_restored);
     assert_eq!(*ime.committed.lock().unwrap(), vec!["Hello!".to_owned()]);
@@ -152,14 +155,24 @@ async fn auto_falls_back_to_clipboard_paste_and_restores_clipboard() {
 async fn terminal_windows_use_ctrl_shift_v_paste() {
     let (inj, _ime, _clip, keys) =
         make_injector(false, Some("com.mitchellh.ghostty"), Some("orig"), vec![]);
-    let res = inj.inject("ls -la", InjectMode::Paste, false, true).await.unwrap();
+    let res = inj
+        .inject("ls -la", InjectMode::Paste, false, true)
+        .await
+        .unwrap();
     assert_eq!(res.method, InjectMethod::PasteTerminal);
     assert_eq!(*keys.pastes.lock().unwrap(), vec![true]);
 
     // Custom extra terminal class.
-    let (inj2, _ime2, _clip2, keys2) =
-        make_injector(false, Some("my-custom-term"), None, vec!["my-custom-term".into()]);
-    let res2 = inj2.inject("pwd", InjectMode::Paste, false, false).await.unwrap();
+    let (inj2, _ime2, _clip2, keys2) = make_injector(
+        false,
+        Some("my-custom-term"),
+        None,
+        vec!["my-custom-term".into()],
+    );
+    let res2 = inj2
+        .inject("pwd", InjectMode::Paste, false, false)
+        .await
+        .unwrap();
     assert_eq!(res2.method, InjectMethod::PasteTerminal);
     assert_eq!(*keys2.pastes.lock().unwrap(), vec![true]);
 }
@@ -167,7 +180,10 @@ async fn terminal_windows_use_ctrl_shift_v_paste() {
 #[tokio::test]
 async fn explicit_ime_mode_errors_when_inactive() {
     let (inj, _ime, clip, keys) = make_injector(false, Some("firefox"), Some("old"), vec![]);
-    let err = inj.inject("hi", InjectMode::Ime, false, true).await.unwrap_err();
+    let err = inj
+        .inject("hi", InjectMode::Ime, false, true)
+        .await
+        .unwrap_err();
     assert!(matches!(err, InjectError::ImeInactive));
     assert!(clip.events.lock().unwrap().is_empty());
     assert!(keys.pastes.lock().unwrap().is_empty());

@@ -20,7 +20,10 @@ fn speech_gate_ignores_silence_and_single_clicks() {
     audio.extend(frame_with_rms(0.08));
     audio.extend(frame_with_rms(0.004));
     audio.extend(frame_with_rms(0.004));
-    assert_eq!(SpeechGate::onset(&audio, SpeechGate::DEFAULT_THRESHOLD), None);
+    assert_eq!(
+        SpeechGate::onset(&audio, SpeechGate::DEFAULT_THRESHOLD),
+        None
+    );
 
     // Two loud frames out of three -> onset at the first loud frame.
     let onset_expected = audio.len();
@@ -173,11 +176,7 @@ async fn bridged_live_disabled_goes_straight_to_main() {
 #[tokio::test]
 async fn peek_engine_rejects_fillers_and_non_latin_then_emits_real_words() {
     let model = Arc::new(FakePeekModel {
-        responses: Mutex::new(vec![
-            "Mm-hmm.".into(),
-            "Гела.".into(),
-            "Ship it now".into(),
-        ]),
+        responses: Mutex::new(vec!["Mm-hmm.".into(), "Гела.".into(), "Ship it now".into()]),
     });
     let peek = PeekLiveEngine::with_timing(model, 2.5, Duration::from_millis(15));
     let emitted = Arc::new(Mutex::new(Vec::<String>::new()));

@@ -31,10 +31,7 @@ fn leaves_real_words_and_filenames_alone() {
         "The umbrella is under the user's desk.",
     );
     check("Check the hmm-style log", "Check the hmm-style log");
-    check(
-        "Open server.ts and agent.md",
-        "Open server.ts and agent.md",
-    );
+    check("Open server.ts and agent.md", "Open server.ts and agent.md");
     check("Ahead of the error", "Ahead of the error");
     check("summer error hammer", "Summer error hammer");
 }

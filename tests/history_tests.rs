@@ -10,8 +10,22 @@ fn history_append_load_roundtrip_newest_first() {
 
     let t1 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
     let t2 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 1, 0).unwrap();
-    let e1 = HistoryEntry::with_timestamp(t1, "First note.", "parakeet-tdt-0.6b-v3", "first note", 2.34, None);
-    let e2 = HistoryEntry::with_timestamp(t2, "Second note.", "parakeet-tdt-0.6b-v3", "second note", 4.56, None);
+    let e1 = HistoryEntry::with_timestamp(
+        t1,
+        "First note.",
+        "parakeet-tdt-0.6b-v3",
+        "first note",
+        2.34,
+        None,
+    );
+    let e2 = HistoryEntry::with_timestamp(
+        t2,
+        "Second note.",
+        "parakeet-tdt-0.6b-v3",
+        "second note",
+        4.56,
+        None,
+    );
 
     store.append(&e1).unwrap();
     store.append(&e2).unwrap();
@@ -61,10 +75,24 @@ fn retention_pruning_handles_keep_all_zero_and_positive_days() {
     let wav_old = store.save_audio_at(&vec![0.0f32; 160], t1).unwrap();
     let wav_new = store.save_audio_at(&vec![0.0f32; 160], t2).unwrap();
     store
-        .append(&HistoryEntry::with_timestamp(t1, "Old", "v3", "", 0.01, Some(wav_old.clone())))
+        .append(&HistoryEntry::with_timestamp(
+            t1,
+            "Old",
+            "v3",
+            "",
+            0.01,
+            Some(wav_old.clone()),
+        ))
         .unwrap();
     store
-        .append(&HistoryEntry::with_timestamp(t2, "New", "v3", "", 0.01, Some(wav_new.clone())))
+        .append(&HistoryEntry::with_timestamp(
+            t2,
+            "New",
+            "v3",
+            "",
+            0.01,
+            Some(wav_new.clone()),
+        ))
         .unwrap();
 
     // -1 keeps everything.

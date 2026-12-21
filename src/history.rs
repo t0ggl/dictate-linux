@@ -101,7 +101,11 @@ impl HistoryStore {
         self.save_audio_at(samples, Utc::now())
     }
 
-    pub fn save_audio_at(&self, samples: &[f32], at: DateTime<Utc>) -> Result<String, HistoryError> {
+    pub fn save_audio_at(
+        &self,
+        samples: &[f32],
+        at: DateTime<Utc>,
+    ) -> Result<String, HistoryError> {
         fs::create_dir_all(&self.audio_dir)?;
         let stem = at.format("%Y%m%dT%H%M%S%.3fZ");
         let rel = format!("audio/{stem}.wav");

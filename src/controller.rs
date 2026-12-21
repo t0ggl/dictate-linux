@@ -481,7 +481,12 @@ impl DictateController {
 
         if let Err(err) = self
             .injector
-            .inject(&text, cfg.inject_mode, cfg.press_return, cfg.restore_clipboard)
+            .inject(
+                &text,
+                cfg.inject_mode,
+                cfg.press_return,
+                cfg.restore_clipboard,
+            )
             .await
         {
             error!(error = %err, "failed to insert transcript");
@@ -528,7 +533,13 @@ impl DictateController {
     }
 
     async fn reset_to_idle(&self) {
-        let talk_key = self.config.read().unwrap().talk_key.short_label().to_owned();
+        let talk_key = self
+            .config
+            .read()
+            .unwrap()
+            .talk_key
+            .short_label()
+            .to_owned();
         let ready = self.live.is_ready().await || self.final_asr.is_ready().await;
         {
             let mut st = self.inner.lock().await;

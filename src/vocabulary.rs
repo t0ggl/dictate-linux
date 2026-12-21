@@ -105,9 +105,12 @@ impl Vocabulary {
             .entries
             .iter()
             .flat_map(|e| {
-                e.aliases
-                    .iter()
-                    .map(|a| (a.chars().flat_map(char::to_lowercase).collect(), e.term.as_str()))
+                e.aliases.iter().map(|a| {
+                    (
+                        a.chars().flat_map(char::to_lowercase).collect(),
+                        e.term.as_str(),
+                    )
+                })
             })
             .collect();
         pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));

@@ -166,7 +166,11 @@ pub fn download_model_with_progress(
             if use_tty {
                 println!("  ✓ {}/{} (already present)", spec.id, file.filename);
             } else {
-                info!(model = spec.id, file = file.filename, "model file already present");
+                info!(
+                    model = spec.id,
+                    file = file.filename,
+                    "model file already present"
+                );
             }
             continue;
         }
@@ -174,7 +178,12 @@ pub fn download_model_with_progress(
         if use_tty {
             println!("  Downloading {}/{} ...", spec.id, file.filename);
         } else {
-            info!(model = spec.id, file = file.filename, url = file.url, "downloading model file");
+            info!(
+                model = spec.id,
+                file = file.filename,
+                url = file.url,
+                "downloading model file"
+            );
         }
 
         let response = ureq::get(file.url)

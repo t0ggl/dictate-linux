@@ -1,13 +1,11 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use evdev::uinput::VirtualDevice;
-use evdev::{
-    AbsInfo, Device, EventType, InputEvent, KeyCode, UinputAbsSetup,
-};
+use evdev::{AbsInfo, Device, EventType, InputEvent, KeyCode, UinputAbsSetup};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
@@ -374,7 +372,14 @@ impl EvdevHotkeyBackend {
         std::thread::Builder::new()
             .name("dictate-evdev".into())
             .spawn(move || {
-                run_evdev_loop(devices, talk_key, paste_last_enabled, tx, rec_flag, stop_flag);
+                run_evdev_loop(
+                    devices,
+                    talk_key,
+                    paste_last_enabled,
+                    tx,
+                    rec_flag,
+                    stop_flag,
+                );
             })?;
 
         Ok(Self {
@@ -411,7 +416,9 @@ impl Drop for ManagedDevice {
 fn create_virtual_device(src: &Device) -> std::io::Result<VirtualDevice> {
     let base_name = src.name().unwrap_or("keyboard");
     let vname = format!("{VIRTUAL_DEVICE_PREFIX} ({base_name})");
-    let mut builder = VirtualDevice::builder()?.name(&vname).input_id(src.input_id());
+    let mut builder = VirtualDevice::builder()?
+        .name(&vname)
+        .input_id(src.input_id());
 
     if let Some(keys) = src.supported_keys() {
         builder = builder.with_keys(keys)?;
@@ -592,8 +599,7 @@ fn run_evdev_loop(
                                     return;
                                 }
                             } else {
-                                let (mapped, _consumed) =
-                                    decoder.handle_key(code, ev.value(), now);
+                                let (mapped, _consumed) = decoder.handle_key(code, ev.value(), now);
                                 if let Some(hotkey_ev) = mapped
                                     && tx.send(hotkey_ev).is_err()
                                 {

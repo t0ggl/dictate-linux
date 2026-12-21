@@ -11,7 +11,7 @@ use dictate_linux::config::{Config, FinalModel, IdleAction, InjectMode, TalkKey}
 use dictate_linux::controller::{ControllerDeps, DictateController};
 use dictate_linux::history::HistoryStore;
 use dictate_linux::inject::{InjectError, InjectMethod, InjectResult, Injector};
-use dictate_linux::ipc::{send_request, serve_ipc, IpcRequest};
+use dictate_linux::ipc::{IpcRequest, send_request, serve_ipc};
 use dictate_linux::overlay::NoopOverlay;
 use dictate_linux::vocabulary::Vocabulary;
 use tokio::sync::Notify;
@@ -199,7 +199,12 @@ async fn unix_socket_ipc_end_to_end() {
     assert!(send_request(&sock, &IpcRequest::Cancel).await.unwrap().ok);
 
     // paste-last
-    assert!(send_request(&sock, &IpcRequest::PasteLast).await.unwrap().ok);
+    assert!(
+        send_request(&sock, &IpcRequest::PasteLast)
+            .await
+            .unwrap()
+            .ok
+    );
     assert_eq!(
         *injector.0.lock().unwrap(),
         vec!["Hello IPC.".to_owned(), "Hello IPC.".to_owned()]

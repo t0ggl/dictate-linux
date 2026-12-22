@@ -54,7 +54,7 @@ Install build dependencies:
 
 ```sh
 sudo dnf install rpm-build cargo rust cmake gcc gcc-c++ pkgconf-pkg-config \
-  cairo-devel glib2-devel libevdev-devel openssl-devel pango-devel \
+  cairo-devel cairo-gobject-devel glib2-devel libevdev-devel openssl-devel pango-devel \
   systemd-rpm-macros wayland-devel wayland-protocols-devel
 ```
 

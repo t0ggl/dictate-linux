@@ -17,6 +17,7 @@ BuildRequires:  gcc-c++
 BuildRequires:  rust
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  cairo-devel
+BuildRequires:  cairo-gobject-devel
 BuildRequires:  glib2-devel
 BuildRequires:  libevdev-devel
 BuildRequires:  openssl-devel

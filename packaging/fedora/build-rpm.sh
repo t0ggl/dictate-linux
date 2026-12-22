@@ -9,7 +9,7 @@ BUILD_ROOT="${SCRIPT_DIR}/build"
 if ! command -v rpmbuild >/dev/null 2>&1; then
   echo "error: rpmbuild not found. Install build deps on Fedora with:" >&2
   echo "  sudo dnf install rpm-build cargo rust cmake gcc gcc-c++ pkgconf-pkg-config \\" >&2
-  echo "    cairo-devel glib2-devel libevdev-devel openssl-devel pango-devel \\" >&2
+  echo "    cairo-devel cairo-gobject-devel glib2-devel libevdev-devel openssl-devel pango-devel \\" >&2
   echo "    systemd-rpm-macros wayland-devel wayland-protocols-devel" >&2
   exit 1
 fi

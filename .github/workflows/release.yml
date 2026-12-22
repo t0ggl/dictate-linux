@@ -133,6 +133,7 @@ jobs:
             gcc-c++ \
             pkgconf-pkg-config \
             cairo-devel \
+            cairo-gobject-devel \
             glib2-devel \
             libevdev-devel \
             openssl-devel \

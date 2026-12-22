@@ -4,14 +4,18 @@ use clap::{Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 
 use dictate_linux::asr::models::{
-    download_model_with_progress, final_model_spec, live_model_spec, DownloadProgress,
+    DownloadProgress, download_model_with_progress, final_model_spec, live_model_spec,
 };
 use dictate_linux::config::{AppPaths, Config};
 use dictate_linux::daemon::run_daemon;
-use dictate_linux::ipc::{send_request, spawn_daemon_and_wait, IpcRequest};
+use dictate_linux::ipc::{IpcRequest, send_request, spawn_daemon_and_wait};
 
 #[derive(Debug, Parser)]
-#[command(name = "dictate", version, about = "Local push-to-talk dictation for Linux Wayland")]
+#[command(
+    name = "dictate",
+    version,
+    about = "Local push-to-talk dictation for Linux Wayland"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

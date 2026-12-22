@@ -78,7 +78,10 @@ fn load_nemotron(
     info!(path = %dir.display(), "loading Nemotron streaming model");
     let model = Nemotron::from_pretrained(dir, Some(cfg.clone()))
         .map_err(|e| AsrError::Engine(e.to_string()))?;
-    info!(chunk_samples = model.chunk_samples(), "Nemotron streaming model loaded");
+    info!(
+        chunk_samples = model.chunk_samples(),
+        "Nemotron streaming model loaded"
+    );
     *slot.lock().unwrap() = Some(model);
     Ok(())
 }
@@ -216,7 +219,12 @@ impl ParakeetFinalEngine {
     }
 
     pub fn load_blocking(&self) -> Result<(), AsrError> {
-        load_parakeet(&self.engine_id, &self.model_dir, &self.exec_config, &self.model)
+        load_parakeet(
+            &self.engine_id,
+            &self.model_dir,
+            &self.exec_config,
+            &self.model,
+        )
     }
 }
 

@@ -260,10 +260,7 @@ async fn hold_to_talk_records_polishes_cleans_and_inserts() {
     );
     assert_eq!(*h.overlay.hidden.lock().unwrap(), 1);
     assert_eq!(h.history.load().unwrap().len(), 1);
-    assert_eq!(
-        *h.sounds.events.lock().unwrap(),
-        vec!["start", "stop"]
-    );
+    assert_eq!(*h.sounds.events.lock().unwrap(), vec!["start", "stop"]);
 }
 
 #[tokio::test]
@@ -325,7 +322,10 @@ async fn final_pass_failure_falls_back_to_live_text_with_vocab_and_cleanup() {
     h.ctrl.start_command().await.unwrap();
     let out = h.ctrl.stop_recording().await.unwrap();
     assert_eq!(out, "Open tmux");
-    assert_eq!(*h.injector.inserted.lock().unwrap(), vec!["Open tmux".to_owned()]);
+    assert_eq!(
+        *h.injector.inserted.lock().unwrap(),
+        vec!["Open tmux".to_owned()]
+    );
 }
 
 #[tokio::test]

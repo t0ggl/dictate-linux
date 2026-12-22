@@ -1,19 +1,21 @@
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 use tracing::{error, info, warn};
 
 use crate::asr::cohere::CohereFinalEngine;
-use crate::asr::models::{download_model, final_model_spec, is_model_present, live_model_spec, model_dir};
-use crate::asr::parakeet::{init_ort_config, NemotronLiveEngine, ParakeetFinalEngine};
+use crate::asr::models::{
+    download_model, final_model_spec, is_model_present, live_model_spec, model_dir,
+};
+use crate::asr::parakeet::{NemotronLiveEngine, ParakeetFinalEngine, init_ort_config};
 use crate::asr::{BridgedLiveEngine, FinalAsrEngine, LiveAsrEngine, PeekLiveEngine};
 use crate::audio::pipewire::{
     PactlStreamVolumeBackend, PipeWireCapture, PwPlaySoundPlayer, WpctlVolumeBackend,
 };
 use crate::audio::{AudioDucker, SoundPlayer};
 use crate::config::{AppPaths, Config, DuckMode, FinalModel, IdleAction};
-use crate::controller::{futures_like, ControllerDeps, ControllerPhase, DictateController};
+use crate::controller::{ControllerDeps, ControllerPhase, DictateController, futures_like};
 use crate::history::HistoryStore;
 use crate::hotkey::{EvdevHotkeyBackend, HotkeyBackend, HotkeyEvent};
 use crate::inject::wayland::{
@@ -43,16 +45,17 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
     ));
 
     // Set up Wayland IME + virtual keyboard (gracefully degrades to wtype / clipboard-only).
-    let (ime, key_emitter): (Arc<dyn ImeBackend>, Arc<dyn KeyEmitter>) = match WaylandHandle::connect() {
-        Ok(wl) => {
-            let shared = Arc::new(wl);
-            (shared.clone(), shared)
-        }
-        Err(err) => {
-            warn!(error = %err, "Wayland IME/virtual-keyboard unavailable; falling back to wtype");
-            (Arc::new(UnavailableIme), Arc::new(WtypeKeyEmitter))
-        }
-    };
+    let (ime, key_emitter): (Arc<dyn ImeBackend>, Arc<dyn KeyEmitter>) =
+        match WaylandHandle::connect() {
+            Ok(wl) => {
+                let shared = Arc::new(wl);
+                (shared.clone(), shared)
+            }
+            Err(err) => {
+                warn!(error = %err, "Wayland IME/virtual-keyboard unavailable; falling back to wtype");
+                (Arc::new(UnavailableIme), Arc::new(WtypeKeyEmitter))
+            }
+        };
 
     let injector = Arc::new(RoutingInjector::new(
         ime,
@@ -215,10 +218,7 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
                     "Failed to download ASR models into {}: {e}",
                     models_root_bg.display()
                 ),
-                None => format!(
-                    "ASR models unavailable in {}",
-                    models_root_bg.display()
-                ),
+                None => format!("ASR models unavailable in {}", models_root_bg.display()),
             };
             ctrl_for_models
                 .set_phase(ControllerPhase::Failed, msg)

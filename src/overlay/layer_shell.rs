@@ -116,24 +116,15 @@ impl Dispatch<WlRegistry, ()> for ShellGlobals {
         {
             match interface.as_str() {
                 "wl_compositor" if state.compositor.is_none() => {
-                    state.compositor = Some(registry.bind::<WlCompositor, _, _>(
-                        name,
-                        version.min(4),
-                        qh,
-                        (),
-                    ));
+                    state.compositor =
+                        Some(registry.bind::<WlCompositor, _, _>(name, version.min(4), qh, ()));
                 }
                 "wl_shm" if state.shm.is_none() => {
-                    state.shm =
-                        Some(registry.bind::<WlShm, _, _>(name, version.min(1), qh, ()));
+                    state.shm = Some(registry.bind::<WlShm, _, _>(name, version.min(1), qh, ()));
                 }
                 "zwlr_layer_shell_v1" if state.layer_shell.is_none() => {
-                    state.layer_shell = Some(registry.bind::<ZwlrLayerShellV1, _, _>(
-                        name,
-                        version.min(4),
-                        qh,
-                        (),
-                    ));
+                    state.layer_shell =
+                        Some(registry.bind::<ZwlrLayerShellV1, _, _>(name, version.min(4), qh, ()));
                 }
                 _ => {}
             }
@@ -359,7 +350,9 @@ fn run_overlay_loop(rx: mpsc::Receiver<OverlayCmd>) -> anyhow::Result<()> {
     event_queue.roundtrip(&mut globals)?;
 
     if globals.layer_shell.is_none() {
-        return Err(anyhow::anyhow!("compositor does not expose zwlr_layer_shell_v1"));
+        return Err(anyhow::anyhow!(
+            "compositor does not expose zwlr_layer_shell_v1"
+        ));
     }
     debug!("layer-shell overlay ready");
 
@@ -519,7 +512,10 @@ fn render_overlay(width: u32, height: u32, state: &OverlayState) -> anyhow::Resu
         status_layout.set_text(&state.status_text());
         let (_, status_h) = status_layout.pixel_size();
         cr.set_source_rgba(LABEL_R, LABEL_G, LABEL_B, 1.0);
-        cr.move_to(34.0 + elapsed_w as f64 + 12.0, header_y - status_h as f64 / 2.0);
+        cr.move_to(
+            34.0 + elapsed_w as f64 + 12.0,
+            header_y - status_h as f64 / 2.0,
+        );
         pangocairo::functions::show_layout(&cr, &status_layout);
 
         let esc_layout = pangocairo::functions::create_layout(&cr);

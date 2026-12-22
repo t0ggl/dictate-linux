@@ -173,11 +173,7 @@ fn env_path(key: &str) -> Option<PathBuf> {
         return None;
     }
     let path = PathBuf::from(val);
-    if path.is_absolute() {
-        Some(path)
-    } else {
-        None
-    }
+    if path.is_absolute() { Some(path) } else { None }
 }
 
 /// What `AudioDucker` lowers while recording.

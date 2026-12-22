@@ -53,7 +53,11 @@ fn match_filler_at(s: &str, pos: usize) -> Option<usize> {
         b'a' if b(1) == b'h' => Some(1 + count_run(1, b'h')),
         b'h' if b(1) == b'm' => {
             let m_count = count_run(1, b'm');
-            if m_count >= 2 { Some(1 + m_count) } else { None }
+            if m_count >= 2 {
+                Some(1 + m_count)
+            } else {
+                None
+            }
         }
         b'm' if b(1) == b'm' => Some(count_run(0, b'm')),
         _ => None,

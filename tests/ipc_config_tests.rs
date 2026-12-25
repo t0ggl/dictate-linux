@@ -198,7 +198,10 @@ async fn unix_socket_ipc_end_to_end() {
     // status
     let st = send_request(&sock, &IpcRequest::Status).await.unwrap();
     assert!(st.ok);
-    assert_eq!(st.status.unwrap()["phase"], "ready");
+    let status_json = st.status.unwrap();
+    assert_eq!(status_json["phase"], "ready");
+    #[cfg(target_os = "linux")]
+    assert!(status_json["memory_rss_bytes"].as_u64().is_some_and(|b| b > 0));
 
     // start + stop
     assert!(send_request(&sock, &IpcRequest::Start).await.unwrap().ok);
@@ -233,4 +236,23 @@ async fn unix_socket_ipc_end_to_end() {
     assert!(quit.ok);
     server.await.unwrap().unwrap();
     assert!(!sock.exists());
+}
+
+#[test]
+fn parse_vm_rss_bytes_extracts_rss() {
+    let sample = "\
+Name:\tdictate
+VmPeak:\t 1234567 kB
+VmSize:\t  987654 kB
+VmRSS:\t  524288 kB
+Threads:\t8
+";
+    assert_eq!(
+        dictate_linux::controller::parse_vm_rss_bytes(sample),
+        Some(524_288 * 1024)
+    );
+    assert_eq!(
+        dictate_linux::controller::parse_vm_rss_bytes("Name:\tdictate\n"),
+        None
+    );
 }

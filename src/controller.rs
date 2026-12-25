@@ -39,8 +39,25 @@ pub struct StatusSnapshot {
     pub final_model: String,
     #[serde(default)]
     pub ime_available: bool,
+    #[serde(default)]
+    pub memory_rss_bytes: Option<u64>,
     pub last_transcript: String,
     pub vocab_entries: usize,
+}
+
+/// Parses `VmRSS:` (in kB) from Linux `/proc/<pid>/status` contents into bytes.
+pub fn parse_vm_rss_bytes(proc_status: &str) -> Option<u64> {
+    proc_status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map(|kb| kb.saturating_mul(1024))
+}
+
+fn read_process_rss_bytes() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    parse_vm_rss_bytes(&status)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +214,7 @@ impl DictateController {
             final_ready: self.final_asr.is_ready().await,
             final_model: self.final_asr.engine_id().to_owned(),
             ime_available: self.injector.ime_available(),
+            memory_rss_bytes: read_process_rss_bytes(),
             last_transcript,
             vocab_entries,
         }

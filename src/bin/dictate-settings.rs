@@ -993,6 +993,10 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
         .title("Phase")
         .subtitle("—")
         .build();
+    let memory_row = adw::ActionRow::builder()
+        .title("Memory Usage")
+        .subtitle("—")
+        .build();
     let ime_row = adw::ActionRow::builder()
         .title("Wayland IME")
         .subtitle("—")
@@ -1004,6 +1008,7 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
 
     daemon_group.add(&daemon_row);
     daemon_group.add(&phase_row);
+    daemon_group.add(&memory_row);
     daemon_group.add(&ime_row);
     daemon_group.add(&vocab_row);
     page.add(&daemon_group);
@@ -1062,6 +1067,7 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
         let ctx = ctx.clone();
         let daemon_row = daemon_row.clone();
         let phase_row = phase_row.clone();
+        let memory_row = memory_row.clone();
         let ime_row = ime_row.clone();
         let vocab_row = vocab_row.clone();
         let live_model_row = live_model_row.clone();
@@ -1084,6 +1090,7 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
             let ctx = ctx.clone();
             let daemon_row = daemon_row.clone();
             let phase_row = phase_row.clone();
+            let memory_row = memory_row.clone();
             let ime_row = ime_row.clone();
             let vocab_row = vocab_row.clone();
             let live_model_row = live_model_row.clone();
@@ -1102,6 +1109,10 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
                             daemon_row.set_subtitle("Running");
                             let phase_name = format_phase(&st.phase);
                             phase_row.set_subtitle(&format!("{phase_name} — {}", st.message));
+                            memory_row.set_subtitle(&match st.memory_rss_bytes {
+                                Some(bytes) => format_memory_bytes(bytes),
+                                None => "Unavailable".to_owned(),
+                            });
                             ime_row.set_subtitle(if st.ime_available {
                                 "Available (zwp_input_method_manager_v2)"
                             } else {
@@ -1133,6 +1144,7 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
                     _ => {
                         daemon_row.set_subtitle("Not running");
                         phase_row.set_subtitle("Idle");
+                        memory_row.set_subtitle("—");
                         ime_row.set_subtitle("Unknown (daemon not running)");
                         vocab_row.set_subtitle("—");
                         live_model_row.set_subtitle(&format!(
@@ -1247,6 +1259,22 @@ fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widg
     }
 
     root.upcast()
+}
+
+fn format_memory_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let b = bytes as f64;
+    if b >= GIB {
+        format!("{:.2} GiB", b / GIB)
+    } else if b >= MIB {
+        format!("{:.1} MiB", b / MIB)
+    } else if b >= KIB {
+        format!("{:.0} KiB", b / KIB)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 fn format_phase(phase: &ControllerPhase) -> &'static str {

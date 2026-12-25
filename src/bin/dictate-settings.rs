@@ -417,15 +417,10 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
         .build();
 
     let reset_btn = gtk::Button::with_label("Defaults");
-    let reload_btn = gtk::Button::with_label("Reload");
-    reload_btn.set_tooltip_text(Some(
-        "Read config.toml from disk (discards unsaved changes)",
-    ));
     let save_btn = gtk::Button::with_label("Save & Apply");
     save_btn.add_css_class("suggested-action");
 
     buttons_box.append(&reset_btn);
-    buttons_box.append(&reload_btn);
     buttons_box.append(&save_btn);
     actions_group.add(&buttons_box);
     page.add(&actions_group);
@@ -458,19 +453,6 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
         reset_btn.connect_clicked(move |_| {
             widgets.apply_from(&Config::default());
             ctx.toast("Loaded default values (not saved yet)");
-        });
-    }
-
-    {
-        let widgets = widgets.clone();
-        let ctx = ctx.clone();
-        reload_btn.connect_clicked(move |_| match Config::load_from(&ctx.paths.config_file) {
-            Ok(cfg) => {
-                widgets.apply_from(&cfg);
-                *ctx.config.borrow_mut() = cfg;
-                ctx.toast("Reloaded config.toml");
-            }
-            Err(err) => ctx.toast(&format!("Reload failed: {err}")),
         });
     }
 

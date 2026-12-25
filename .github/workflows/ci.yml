@@ -12,184 +12,122 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test-and-build:
-    name: Test, build, and package (Ubuntu)
+  format:
+    name: Format
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install system build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            cmake \
-            pkg-config \
-            libcairo2-dev \
-            libglib2.0-dev \
-            libevdev-dev \
-            libgtk-4-dev \
-            libadwaita-1-dev \
-            libpango1.0-dev \
-            libssl-dev \
-            libwayland-dev \
-            wayland-protocols
-
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ci-ubuntu
-
-      - name: Run tests
-        run: cargo test --locked
-
-      - name: Build release binary
-        run: cargo build --locked --release
-
-      - name: Smoke test binaries
-        run: |
-          ./target/release/dictate --help
-          ./target/release/dictate example-config > /dev/null
-          test -x ./target/release/dictate-settings
-          test -f packaging/dictate-settings.desktop
-
-      - name: Build Debian package (.deb)
-        run: ./packaging/debian/build-deb.sh --bin target/release/dictate --gui-bin target/release/dictate-settings
-
-      - name: Package generic Linux tarball
-        run: |
-          set -euo pipefail
-          VERSION="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
-          STAGE="dist/dictate-linux-${VERSION}-x86_64-unknown-linux-gnu"
-          mkdir -p "${STAGE}"
-          install -Dm755 target/release/dictate "${STAGE}/dictate"
-          install -Dm755 target/release/dictate-settings "${STAGE}/dictate-settings"
-          install -Dm644 packaging/dictate-settings.desktop "${STAGE}/packaging/dictate-settings.desktop"
-          install -Dm644 systemd/dictate.service "${STAGE}/systemd/dictate.service"
-          install -Dm644 config/config.example.toml "${STAGE}/config/config.example.toml"
-          install -Dm644 README.md "${STAGE}/README.md"
-          tar -C dist -czf "dist/dictate-linux-${VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
-            "dictate-linux-${VERSION}-x86_64-unknown-linux-gnu"
-          cp packaging/debian/build/*.deb dist/
-          (cd dist && sha256sum *.tar.gz *.deb > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
-
-      - name: Upload CI artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: dictate-linux-ubuntu-x86_64
-          path: |
-            dist/*.tar.gz
-            dist/*.deb
-            dist/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 14
+          components: rustfmt
+      - uses: extractions/setup-just@v2
+      - run: just fmt
 
   lint:
-    name: Format and Clippy
+    name: Clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-ubuntu-deps
         with:
-          components: rustfmt, clippy
+          components: clippy
+      - run: just _clippy
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Install system build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            cmake \
-            pkg-config \
-            libcairo2-dev \
-            libglib2.0-dev \
-            libevdev-dev \
-            libgtk-4-dev \
-            libadwaita-1-dev \
-            libpango1.0-dev \
-            libssl-dev \
-            libwayland-dev \
-            wayland-protocols
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: ci-ubuntu
-
-      - name: Run clippy
-        run: cargo clippy --locked --all-targets
+  test:
+    name: Test (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ubuntu-deps
+      - run: just _test
 
   validate-metadata:
     name: Validate versions, scripts, and unit file
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Check version parity across manifests
-        run: |
-          set -euo pipefail
-          CARGO_VER="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
-          ARCH_VER="$(awk -F'=' '/^pkgver=/ { print $2; exit }' packaging/arch/PKGBUILD)"
-          AUR_VER="$(awk -F'=' '/^pkgver=/ { print $2; exit }' packaging/arch/aur/PKGBUILD)"
-          RPM_VER="$(awk '/^Version:/ { print $2; exit }' packaging/fedora/dictate-linux.spec)"
-          echo "Cargo.toml:   ${CARGO_VER}"
-          echo "PKGBUILD:     ${ARCH_VER}"
-          echo "AUR PKGBUILD: ${AUR_VER}"
-          echo "RPM spec:     ${RPM_VER}"
-          test "${CARGO_VER}" = "${ARCH_VER}"
-          test "${CARGO_VER}" = "${AUR_VER}"
-          test "${CARGO_VER}" = "${RPM_VER}"
-
-      - name: Syntax-check packaging scripts
-        run: bash -n packaging/debian/build-deb.sh packaging/fedora/build-rpm.sh packaging/arch/check-aur-sync.sh
-
-      - name: Verify systemd unit syntax
-        run: |
-          if command -v systemd-analyze >/dev/null 2>&1; then
-            systemd-analyze verify systemd/dictate.service || true
-          fi
+      - uses: extractions/setup-just@v2
+      - run: just _check-versions
+      - run: just _check-scripts
+      - run: just _check-systemd
 
   validate-arch-pkgbuild:
-    name: Validate Arch PKGBUILD (.SRCINFO)
+    name: Validate Arch PKGBUILD
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - name: Install git
-        run: pacman -Sy --noconfirm --needed git
-
+      - run: pacman -Sy --noconfirm --needed git just
       - uses: actions/checkout@v4
-
-      - name: Validate PKGBUILDs and AUR sync
-        run: |
-          set -euo pipefail
-          useradd -m builder
-          WORK="$(mktemp -d)"
-          cp -a "${GITHUB_WORKSPACE}/." "${WORK}/"
-          chown -R builder:builder "${WORK}"
-          su - builder -c "'${WORK}/packaging/arch/check-aur-sync.sh'"
+      - run: just _check-arch
 
   validate-fedora-spec:
     name: Validate Fedora RPM spec
     runs-on: ubuntu-latest
     container: fedora:latest
     steps:
-      - name: Install rpm-build
-        run: dnf install -y rpm-build
-
+      - run: dnf install -y git just rpm-build
       - uses: actions/checkout@v4
+      - run: just _check-fedora
 
-      - name: Parse RPM spec
-        run: |
-          set -euo pipefail
-          rpmspec --parse packaging/fedora/dictate-linux.spec > /tmp/parsed.spec
-          test -s /tmp/parsed.spec
+  detect-packaging-changes:
+    name: Detect packaging changes
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    permissions:
+      pull-requests: read
+    outputs:
+      debian: ${{ steps.filter.outputs.debian }}
+      arch: ${{ steps.filter.outputs.arch }}
+      fedora: ${{ steps.filter.outputs.fedora }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            debian:
+              - 'packaging/debian/**'
+            arch:
+              - 'packaging/arch/**'
+            fedora:
+              - 'packaging/fedora/**'
+
+  build-ubuntu-pkg:
+    name: Build Ubuntu package (packaging changed)
+    runs-on: ubuntu-latest
+    needs: detect-packaging-changes
+    if: github.event_name == 'pull_request' && needs.detect-packaging-changes.outputs.debian == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ubuntu-deps
+      - run: just package-ubuntu
+
+  build-arch-pkg:
+    name: Build Arch package (packaging changed)
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    needs: detect-packaging-changes
+    if: github.event_name == 'pull_request' && needs.detect-packaging-changes.outputs.arch == 'true'
+    steps:
+      - run: pacman -Sy --noconfirm --needed git
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-arch-deps
+      - run: just package-arch
+
+  build-fedora-pkg:
+    name: Build Fedora package (packaging changed)
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    needs: detect-packaging-changes
+    if: github.event_name == 'pull_request' && needs.detect-packaging-changes.outputs.fedora == 'true'
+    steps:
+      - run: dnf install -y git
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-fedora-deps
+      - run: just package-fedora

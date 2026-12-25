@@ -1,0 +1,34 @@
+name: Setup Ubuntu build dependencies
+description: Install Ubuntu dev libs, Rust toolchain, cache, and just.
+inputs:
+  components:
+    description: Optional comma-separated rustup components (e.g. clippy, rustfmt)
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install apt build dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          build-essential \
+          cmake \
+          pkg-config \
+          libcairo2-dev \
+          libglib2.0-dev \
+          libevdev-dev \
+          libgtk-4-dev \
+          libadwaita-1-dev \
+          libpango1.0-dev \
+          libssl-dev \
+          libwayland-dev \
+          wayland-protocols
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: ${{ inputs.components }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ubuntu-rust
+    - uses: extractions/setup-just@v2

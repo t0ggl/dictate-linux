@@ -1,0 +1,38 @@
+name: Setup Arch build dependencies
+description: Install Arch build packages, create builder user, and restore Cargo cache.
+runs:
+  using: composite
+  steps:
+    - name: Install pacman build dependencies
+      shell: bash
+      run: |
+        pacman -Syu --noconfirm --needed \
+          base-devel \
+          git \
+          just \
+          rust \
+          cargo \
+          cmake \
+          pkgconf \
+          cairo \
+          gtk4 \
+          libadwaita \
+          libevdev \
+          libpulse \
+          pango \
+          pipewire-audio \
+          wayland \
+          wireplumber \
+          wl-clipboard
+    - name: Create builder user
+      shell: bash
+      run: id builder >/dev/null 2>&1 || useradd -m builder
+    - uses: actions/cache@v4
+      with:
+        path: |
+          /home/builder/.cargo/registry/index
+          /home/builder/.cargo/registry/cache
+          /home/builder/.cargo/git/db
+        key: arch-cargo-${{ hashFiles('Cargo.lock') }}
+        restore-keys: |
+          arch-cargo-

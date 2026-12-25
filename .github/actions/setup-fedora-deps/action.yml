@@ -1,0 +1,41 @@
+name: Setup Fedora build dependencies
+description: Install Fedora build packages and restore Cargo cache.
+runs:
+  using: composite
+  steps:
+    - name: Install dnf build dependencies
+      shell: bash
+      run: |
+        dnf install -y \
+          git \
+          just \
+          rpm-build \
+          cargo \
+          rust \
+          cmake \
+          gcc \
+          gcc-c++ \
+          pkgconf-pkg-config \
+          cairo-devel \
+          cairo-gobject-devel \
+          glib2-devel \
+          gtk4-devel \
+          libadwaita-devel \
+          libevdev-devel \
+          openssl-devel \
+          pango-devel \
+          systemd-rpm-macros \
+          wayland-devel \
+          wayland-protocols-devel
+    - name: Trust workspace directory in Git
+      shell: bash
+      run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          /root/.cargo/registry/index
+          /root/.cargo/registry/cache
+          /root/.cargo/git/db
+        key: fedora-cargo-${{ hashFiles('Cargo.lock') }}
+        restore-keys: |
+          fedora-cargo-

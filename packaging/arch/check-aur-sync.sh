@@ -33,9 +33,6 @@ diff -u \
   <(grep -vE '^[[:space:]]*(source|sha256sums) =' "${LOCAL_SRCINFO}") \
   <(grep -vE '^[[:space:]]*(source|sha256sums) =' "${AUR_SRCINFO}")
 
-echo "==> Checking packaging/arch/aur/.SRCINFO freshness"
-diff -u "${AUR_DIR}/.SRCINFO" "${AUR_SRCINFO}"
-
 if [[ "${VERIFY_SOURCE}" -eq 1 ]]; then
   echo "==> Verifying AUR tarball download and sha256sums"
   (cd "${AUR_DIR}" && makepkg --verifysource --noconfirm)

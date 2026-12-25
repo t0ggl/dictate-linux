@@ -418,3 +418,177 @@ async fn hands_free_timeout_auto_finishes_recording() {
         vec!["Final polished text.".to_owned()]
     );
 }
+
+fn build_harness_with_loader(
+    mut cfg: Config,
+    loader: Arc<
+        dyn Fn() -> dictate_linux::controller::futures_like::BoxFuture + Send + Sync,
+    >,
+) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    cfg.audio_retention_days = 0;
+    let audio = Arc::new(FakeAudio::new(vec![0.1f32; 3200]));
+    let live = Arc::new(FakeLiveAsr {
+        ready: Mutex::new(false),
+        text: Mutex::new("um live text".into()),
+        begins: Mutex::new(0),
+        feeds: Mutex::new(0),
+        finishes: Mutex::new(0),
+        cancelled: Mutex::new(0),
+    });
+    let final_asr = Arc::new(FakeFinalAsr {
+        ready: Mutex::new(false),
+        result: Mutex::new(Ok("Um, final polished text.".into())),
+    });
+    let injector = Arc::new(FakeInjector::default());
+    let overlay = Arc::new(FakeOverlay::default());
+    let sounds = Arc::new(FakeSounds::default());
+    let ducker = AudioDucker::with_timing(Arc::new(FakeVol(Mutex::new(0.8))), Duration::ZERO, 2);
+    let history = HistoryStore::new(dir.path().to_path_buf());
+    let vocab_path = dir.path().join("vocabulary.txt");
+    std::fs::write(&vocab_path, "tmux: tumux\n").unwrap();
+    let vocab = Arc::new(RwLock::new(Vocabulary::load(&vocab_path).unwrap()));
+
+    let ctrl = DictateController::new(ControllerDeps {
+        config: cfg,
+        live: live.clone(),
+        final_asr: final_asr.clone(),
+        audio: audio.clone(),
+        ducker,
+        sounds: sounds.clone(),
+        overlay: overlay.clone(),
+        injector: injector.clone(),
+        history: history.clone(),
+        vocab,
+        vocab_path: Some(vocab_path),
+        hotkey: None,
+        on_ensure_loaded: Some(loader),
+    });
+
+    Harness {
+        ctrl,
+        audio,
+        live,
+        final_asr,
+        injector,
+        overlay,
+        sounds,
+        history,
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+async fn unloaded_starts_recording_immediately_and_waits_for_load_on_stop() {
+    let release_load = Arc::new(tokio::sync::Notify::new());
+    let load_started = Arc::new(tokio::sync::Notify::new());
+    let load_calls = Arc::new(Mutex::new(0usize));
+
+    let live_slot: Arc<Mutex<Option<Arc<FakeLiveAsr>>>> = Arc::new(Mutex::new(None));
+    let final_slot: Arc<Mutex<Option<Arc<FakeFinalAsr>>>> = Arc::new(Mutex::new(None));
+
+    let loader = {
+        let release_load = release_load.clone();
+        let load_started = load_started.clone();
+        let load_calls = load_calls.clone();
+        let live_slot = live_slot.clone();
+        let final_slot = final_slot.clone();
+        Arc::new(move || -> dictate_linux::controller::futures_like::BoxFuture {
+            let release_load = release_load.clone();
+            let load_started = load_started.clone();
+            let load_calls = load_calls.clone();
+            let live_slot = live_slot.clone();
+            let final_slot = final_slot.clone();
+            Box::pin(async move {
+                *load_calls.lock().unwrap() += 1;
+                load_started.notify_one();
+                release_load.notified().await;
+                if let Some(live) = live_slot.lock().unwrap().as_ref() {
+                    *live.ready.lock().unwrap() = true;
+                }
+                if let Some(final_asr) = final_slot.lock().unwrap().as_ref() {
+                    *final_asr.ready.lock().unwrap() = true;
+                }
+            })
+        })
+    };
+
+    let h = build_harness_with_loader(Config::default(), loader);
+    *live_slot.lock().unwrap() = Some(h.live.clone());
+    *final_slot.lock().unwrap() = Some(h.final_asr.clone());
+
+    assert!(h.ctrl.unload_models().await);
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Unloaded);
+
+    // Must return immediately without waiting on release_load.
+    tokio::time::timeout(Duration::from_millis(100), h.ctrl.start_command())
+        .await
+        .expect("start_command blocked waiting for model load")
+        .unwrap();
+
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Recording);
+    assert_eq!(*h.overlay.shown.lock().unwrap(), 1);
+    assert_eq!(*h.audio.starts.lock().unwrap(), 1);
+
+    // Wait until the background loader has actually started.
+    tokio::time::timeout(Duration::from_millis(100), load_started.notified())
+        .await
+        .expect("background loader did not start");
+    assert_eq!(*load_calls.lock().unwrap(), 1);
+
+    // Stop while load is still in flight; then release the loader.
+    let ctrl_stop = h.ctrl.clone();
+    let stop_task = tokio::spawn(async move { ctrl_stop.stop_recording().await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!stop_task.is_finished());
+
+    release_load.notify_one();
+    let out = stop_task.await.unwrap();
+    assert_eq!(out, Some("Final polished text.".to_owned()));
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+    assert_eq!(
+        *h.injector.inserted.lock().unwrap(),
+        vec!["Final polished text.".to_owned()]
+    );
+}
+
+#[tokio::test]
+async fn cancel_while_loading_transitions_to_ready_when_load_finishes() {
+    let release_load = Arc::new(tokio::sync::Notify::new());
+    let load_started = Arc::new(tokio::sync::Notify::new());
+    let final_slot: Arc<Mutex<Option<Arc<FakeFinalAsr>>>> = Arc::new(Mutex::new(None));
+
+    let loader = {
+        let release_load = release_load.clone();
+        let load_started = load_started.clone();
+        let final_slot = final_slot.clone();
+        Arc::new(move || -> dictate_linux::controller::futures_like::BoxFuture {
+            let release_load = release_load.clone();
+            let load_started = load_started.clone();
+            let final_slot = final_slot.clone();
+            Box::pin(async move {
+                load_started.notify_one();
+                release_load.notified().await;
+                if let Some(final_asr) = final_slot.lock().unwrap().as_ref() {
+                    *final_asr.ready.lock().unwrap() = true;
+                }
+            })
+        })
+    };
+
+    let h = build_harness_with_loader(Config::default(), loader);
+    *final_slot.lock().unwrap() = Some(h.final_asr.clone());
+
+    assert!(h.ctrl.unload_models().await);
+    h.ctrl.start_command().await.unwrap();
+    tokio::time::timeout(Duration::from_millis(100), load_started.notified())
+        .await
+        .expect("background loader did not start");
+
+    h.ctrl.cancel_recording(true).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Unloaded);
+
+    release_load.notify_one();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+}

@@ -98,19 +98,25 @@ impl LiveAsrEngine for NemotronLiveEngine {
         let model_arc = self.model.clone();
 
         let task = tokio::task::spawn_blocking(move || {
-            let mut guard = model_arc.lock().unwrap();
-            let Some(model) = guard.as_mut() else {
-                return String::new();
-            };
-            model.reset();
-            let chunk_size = model.chunk_samples().max(1);
-            let mut pending = Vec::<f32>::with_capacity(chunk_size * 2);
+            let mut pending = Vec::<f32>::new();
             let mut last_transcript = String::new();
+            let mut initialized = false;
+            let mut chunk_size = 1usize;
 
             while let Some(msg) = rx.blocking_recv() {
                 match msg {
                     LiveMsg::Audio(samples) => {
                         pending.extend_from_slice(&samples);
+                        let mut guard = model_arc.lock().unwrap();
+                        let Some(model) = guard.as_mut() else {
+                            // Model is still loading; keep buffering until it becomes ready.
+                            continue;
+                        };
+                        if !initialized {
+                            model.reset();
+                            chunk_size = model.chunk_samples().max(1);
+                            initialized = true;
+                        }
                         while pending.len() >= chunk_size {
                             let chunk: Vec<f32> = pending.drain(..chunk_size).collect();
                             match model.transcribe_chunk(&chunk) {
@@ -128,6 +134,18 @@ impl LiveAsrEngine for NemotronLiveEngine {
                         }
                     }
                     LiveMsg::Finish => {
+                        let mut guard = model_arc.lock().unwrap();
+                        let Some(model) = guard.as_mut() else {
+                            return String::new();
+                        };
+                        if !initialized {
+                            model.reset();
+                            chunk_size = model.chunk_samples().max(1);
+                        }
+                        while pending.len() >= chunk_size {
+                            let chunk: Vec<f32> = pending.drain(..chunk_size).collect();
+                            let _ = model.transcribe_chunk(&chunk);
+                        }
                         if !pending.is_empty() {
                             pending.resize(chunk_size, 0.0);
                             let _ = model.transcribe_chunk(&pending);

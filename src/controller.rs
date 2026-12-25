@@ -61,6 +61,7 @@ struct InnerState {
     overlay_state: OverlayState,
     hands_free_timer: Option<JoinHandle<()>>,
     hands_free_limit_override: Option<Duration>,
+    load_task: Option<JoinHandle<()>>,
 }
 
 /// Dependencies injected into `DictateController` (real backends in daemon, fakes in tests).
@@ -126,6 +127,7 @@ impl DictateController {
             },
             hands_free_timer: None,
             hands_free_limit_override: None,
+            load_task: None,
         };
 
         Self {
@@ -296,19 +298,16 @@ impl DictateController {
 
     /// Starts recording (locked = hands-free).
     pub async fn start_recording(&self, locked: bool) -> Result<(), String> {
-        if let Some(loader) = &self.ensure_loaded {
-            let needs_load = matches!(self.inner.lock().await.phase, ControllerPhase::Unloaded);
-            if needs_load {
-                loader().await;
-            }
-        }
-
         let cfg = self.config.read().unwrap().clone();
-        let rec_id = {
+        let (rec_id, needs_load) = {
             let mut st = self.inner.lock().await;
             if st.rec != RecState::Idle {
                 return Err("already recording".into());
             }
+            let load_in_flight = st.load_task.as_ref().is_some_and(|h| !h.is_finished());
+            let needs_load = self.ensure_loaded.is_some()
+                && matches!(st.phase, ControllerPhase::Unloaded)
+                && !load_in_flight;
             st.rec = RecState::Recording { locked };
             st.recording_id += 1;
             st.phase = ControllerPhase::Recording;
@@ -324,8 +323,17 @@ impl DictateController {
                 started_at: Instant::now(),
                 talk_key: cfg.talk_key.short_label().to_owned(),
             };
-            st.recording_id
+            (st.recording_id, needs_load)
         };
+
+        if needs_load && let Some(loader) = self.ensure_loaded.clone() {
+            let ctrl = self.clone();
+            let handle = tokio::spawn(async move {
+                loader().await;
+                ctrl.on_load_complete().await;
+            });
+            self.inner.lock().await.load_task = Some(handle);
+        }
 
         if let Some(hk) = self.hotkey.read().unwrap().as_ref() {
             hk.set_recording(true);
@@ -405,6 +413,25 @@ impl DictateController {
         Ok(())
     }
 
+    async fn on_load_complete(&self) {
+        let ready = self.live.is_ready().await || self.final_asr.is_ready().await;
+        if !ready {
+            return;
+        }
+        let talk_key = self
+            .config
+            .read()
+            .unwrap()
+            .talk_key
+            .short_label()
+            .to_owned();
+        let mut st = self.inner.lock().await;
+        if st.rec == RecState::Idle && matches!(st.phase, ControllerPhase::Unloaded) {
+            st.phase = ControllerPhase::Ready;
+            st.phase_message = format!("Ready · hold {} to talk", talk_key);
+        }
+    }
+
     async fn lock_hands_free(&self) {
         let cfg = self.config.read().unwrap().clone();
         let (rec_id, limit) = {
@@ -447,7 +474,7 @@ impl DictateController {
     /// Stops recording, runs final pass (falling back to live text on failure), cleans text,
     /// inserts into focused app, and saves history/WAV.
     pub async fn stop_recording(&self) -> Option<String> {
-        let timer = {
+        let (timer, load_task) = {
             let mut st = self.inner.lock().await;
             if !matches!(st.rec, RecState::Recording { .. }) {
                 return None;
@@ -460,7 +487,7 @@ impl DictateController {
             if self.config.read().unwrap().overlay_enabled {
                 self.overlay.update(st.overlay_state.clone());
             }
-            st.hands_free_timer.take()
+            (st.hands_free_timer.take(), st.load_task.take())
         };
         if let Some(t) = timer {
             t.abort();
@@ -473,6 +500,9 @@ impl DictateController {
         }
 
         let samples = self.audio.stop().await;
+        if let Some(load_task) = load_task {
+            let _ = load_task.await;
+        }
         let live_text = if cfg.use_live_model() {
             self.live.finish().await
         } else {

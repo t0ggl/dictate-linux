@@ -592,3 +592,222 @@ async fn cancel_while_loading_transitions_to_ready_when_load_finishes() {
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
 }
+
+#[tokio::test]
+async fn unload_models_refuses_while_recording() {
+    let h = build_harness(Config::default());
+    h.ctrl.start_command().await.unwrap();
+
+    assert!(!h.ctrl.is_idle().await);
+    assert!(!h.ctrl.unload_models().await);
+    let st = h.ctrl.status().await;
+    assert_eq!(st.phase, ControllerPhase::Recording);
+    assert!(st.live_ready);
+    assert!(st.final_ready);
+
+    let out = h.ctrl.stop_recording().await.unwrap();
+    assert_eq!(out, "Final polished text.");
+    assert!(h.ctrl.is_idle().await);
+    assert!(h.ctrl.unload_models().await);
+}
+
+#[tokio::test]
+async fn unload_models_refuses_during_startup_loading() {
+    let h = build_harness(Config::default());
+    h.ctrl
+        .set_phase(ControllerPhase::Loading, "Loading ASR models…")
+        .await;
+
+    assert!(!h.ctrl.is_idle().await);
+    assert!(!h.ctrl.unload_models().await);
+    assert!(h.live.is_ready().await);
+    assert!(h.final_asr.is_ready().await);
+}
+
+#[tokio::test]
+async fn unload_models_refuses_while_on_demand_load_in_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        audio_retention_days: 0,
+        ..Config::default()
+    };
+    let audio = Arc::new(FakeAudio::new(vec![0.1f32; 3200]));
+    let live = Arc::new(FakeLiveAsr {
+        ready: Mutex::new(false),
+        text: Mutex::new("live".into()),
+        begins: Mutex::new(0),
+        feeds: Mutex::new(0),
+        finishes: Mutex::new(0),
+        cancelled: Mutex::new(0),
+    });
+    let final_asr = Arc::new(FakeFinalAsr {
+        ready: Mutex::new(false),
+        result: Mutex::new(Ok("Polished after reload.".into())),
+    });
+    let injector = Arc::new(FakeInjector::default());
+    let overlay = Arc::new(FakeOverlay::default());
+    let sounds = Arc::new(FakeSounds::default());
+    let ducker = AudioDucker::with_timing(Arc::new(FakeVol(Mutex::new(0.8))), Duration::ZERO, 2);
+    let history = HistoryStore::new(dir.path().to_path_buf());
+    let vocab = Arc::new(RwLock::new(Vocabulary::default()));
+
+    let load_started = Arc::new(tokio::sync::Notify::new());
+    let allow_load_finish = Arc::new(tokio::sync::Notify::new());
+    let live_for_loader = live.clone();
+    let final_for_loader = final_asr.clone();
+    let started_for_loader = load_started.clone();
+    let allow_for_loader = allow_load_finish.clone();
+    let loads = Arc::new(Mutex::new(0usize));
+    let loads_for_loader = loads.clone();
+
+    let ctrl = DictateController::new(ControllerDeps {
+        config: cfg,
+        live: live.clone(),
+        final_asr: final_asr.clone(),
+        audio,
+        ducker,
+        sounds,
+        overlay,
+        injector,
+        history,
+        vocab,
+        vocab_path: None,
+        hotkey: None,
+        on_ensure_loaded: Some(Arc::new(move || {
+            let live = live_for_loader.clone();
+            let final_asr = final_for_loader.clone();
+            let started = started_for_loader.clone();
+            let allow = allow_for_loader.clone();
+            let loads = loads_for_loader.clone();
+            Box::pin(async move {
+                *loads.lock().unwrap() += 1;
+                started.notify_one();
+                allow.notified().await;
+                *live.ready.lock().unwrap() = true;
+                *final_asr.ready.lock().unwrap() = true;
+            })
+        })),
+    });
+
+    ctrl.set_phase(ControllerPhase::Unloaded, "Idle (models unloaded)")
+        .await;
+
+    let ctrl_start = ctrl.clone();
+    // start_recording returns immediately while background load is in flight.
+    ctrl_start.start_recording(false).await.unwrap();
+
+    load_started.notified().await;
+
+    // While on-demand load and recording are in progress, the controller must not be idle or unloadable.
+    assert!(!ctrl.is_idle().await);
+    assert!(!ctrl.unload_models().await);
+    assert_eq!(ctrl.status().await.phase, ControllerPhase::Recording);
+
+    // Cancelling while load is still in flight leaves controller busy until load finishes.
+    ctrl.cancel_recording(true).await;
+    assert!(!ctrl.is_idle().await);
+    assert!(!ctrl.unload_models().await);
+
+    allow_load_finish.notify_one();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+
+    assert!(ctrl.is_idle().await);
+    assert_eq!(ctrl.status().await.phase, ControllerPhase::Ready);
+    assert!(live.is_ready().await);
+    assert!(final_asr.is_ready().await);
+    assert_eq!(*loads.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn start_recording_waits_for_in_flight_unload_then_reloads() {
+    struct BlockingUnloadLive {
+        ready: Mutex<bool>,
+        unload_started: Arc<tokio::sync::Notify>,
+        allow_unload_finish: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait]
+    impl LiveAsrEngine for BlockingUnloadLive {
+        async fn is_ready(&self) -> bool {
+            *self.ready.lock().unwrap()
+        }
+        async fn begin(&self, _on_change: TranscriptCallback) {}
+        fn feed(&self, _samples: &[f32]) {}
+        async fn finish(&self) -> String {
+            "live".into()
+        }
+        async fn cancel(&self) {}
+        async fn unload(&self) {
+            self.unload_started.notify_one();
+            self.allow_unload_finish.notified().await;
+            *self.ready.lock().unwrap() = false;
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        audio_retention_days: 0,
+        ..Config::default()
+    };
+    let unload_started = Arc::new(tokio::sync::Notify::new());
+    let allow_unload_finish = Arc::new(tokio::sync::Notify::new());
+    let live = Arc::new(BlockingUnloadLive {
+        ready: Mutex::new(true),
+        unload_started: unload_started.clone(),
+        allow_unload_finish: allow_unload_finish.clone(),
+    });
+    let final_asr = Arc::new(FakeFinalAsr {
+        ready: Mutex::new(true),
+        result: Mutex::new(Ok("Reloaded cleanly.".into())),
+    });
+    let loads = Arc::new(Mutex::new(0usize));
+    let loads_for_loader = loads.clone();
+    let live_for_loader = live.clone();
+    let final_for_loader = final_asr.clone();
+
+    let ctrl = DictateController::new(ControllerDeps {
+        config: cfg,
+        live: live.clone(),
+        final_asr: final_asr.clone(),
+        audio: Arc::new(FakeAudio::new(vec![0.1f32; 3200])),
+        ducker: AudioDucker::with_timing(Arc::new(FakeVol(Mutex::new(0.8))), Duration::ZERO, 2),
+        sounds: Arc::new(FakeSounds::default()),
+        overlay: Arc::new(FakeOverlay::default()),
+        injector: Arc::new(FakeInjector::default()),
+        history: HistoryStore::new(dir.path().to_path_buf()),
+        vocab: Arc::new(RwLock::new(Vocabulary::default())),
+        vocab_path: None,
+        hotkey: None,
+        on_ensure_loaded: Some(Arc::new(move || {
+            let loads = loads_for_loader.clone();
+            let live = live_for_loader.clone();
+            let final_asr = final_for_loader.clone();
+            Box::pin(async move {
+                *loads.lock().unwrap() += 1;
+                *live.ready.lock().unwrap() = true;
+                *final_asr.ready.lock().unwrap() = true;
+            })
+        })),
+    });
+
+    let ctrl_unload = ctrl.clone();
+    let unload_task = tokio::spawn(async move { ctrl_unload.unload_models().await });
+    unload_started.notified().await;
+
+    let ctrl_start = ctrl.clone();
+    let start_task = tokio::spawn(async move { ctrl_start.start_recording(false).await });
+    // Give start_task a chance to block on model_lock.
+    tokio::task::yield_now().await;
+    allow_unload_finish.notify_one();
+
+    assert!(unload_task.await.unwrap());
+    start_task.await.unwrap().unwrap();
+
+    // Models were reloaded after unload completed, and phase is Recording (not overwritten to Unloaded).
+    assert_eq!(ctrl.status().await.phase, ControllerPhase::Recording);
+    let out = ctrl.stop_recording().await.unwrap();
+    assert_eq!(out, "Reloaded cleanly.");
+    assert!(live.is_ready().await);
+    assert!(final_asr.is_ready().await);
+    assert_eq!(*loads.lock().unwrap(), 1);
+}

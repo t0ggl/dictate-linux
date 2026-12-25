@@ -79,6 +79,8 @@ struct InnerState {
     hands_free_timer: Option<JoinHandle<()>>,
     hands_free_limit_override: Option<Duration>,
     load_task: Option<JoinHandle<()>>,
+    loading_models: bool,
+    unloading_models: bool,
 }
 
 /// Dependencies injected into `DictateController` (real backends in daemon, fakes in tests).
@@ -124,6 +126,9 @@ pub struct DictateController {
     early_words_flag: Arc<RwLock<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     hotkey: Arc<RwLock<Option<Arc<dyn HotkeyBackend>>>>,
     ensure_loaded: Option<Arc<dyn Fn() -> futures_like::BoxFuture + Send + Sync>>,
+    /// Serializes on-demand model loading and idle unloading so models cannot be unloaded mid-load
+    /// or while transitioning into a recording.
+    model_lock: Arc<Mutex<()>>,
 }
 
 impl DictateController {
@@ -145,6 +150,8 @@ impl DictateController {
             hands_free_timer: None,
             hands_free_limit_override: None,
             load_task: None,
+            loading_models: false,
+            unloading_models: false,
         };
 
         Self {
@@ -164,6 +171,7 @@ impl DictateController {
             early_words_flag: Arc::new(RwLock::new(None)),
             hotkey: Arc::new(RwLock::new(deps.hotkey)),
             ensure_loaded: deps.on_ensure_loaded,
+            model_lock: Arc::new(Mutex::new(())),
         }
     }
 
@@ -225,7 +233,16 @@ impl DictateController {
     }
 
     pub async fn is_idle(&self) -> bool {
-        matches!(self.inner.lock().await.rec, RecState::Idle)
+        let st = self.inner.lock().await;
+        let load_in_flight = st.load_task.as_ref().is_some_and(|h| !h.is_finished());
+        matches!(st.rec, RecState::Idle)
+            && !st.loading_models
+            && !st.unloading_models
+            && !load_in_flight
+            && !matches!(
+                st.phase,
+                ControllerPhase::Starting | ControllerPhase::Loading
+            )
     }
 
     pub async fn touch_activity(&self) {
@@ -316,16 +333,22 @@ impl DictateController {
 
     /// Starts recording (locked = hands-free).
     pub async fn start_recording(&self, locked: bool) -> Result<(), String> {
+        let _model_guard = self.model_lock.lock().await;
+
         let cfg = self.config.read().unwrap().clone();
         let (rec_id, needs_load) = {
             let mut st = self.inner.lock().await;
             if st.rec != RecState::Idle {
                 return Err("already recording".into());
             }
-            let load_in_flight = st.load_task.as_ref().is_some_and(|h| !h.is_finished());
+            let load_in_flight =
+                st.loading_models || st.load_task.as_ref().is_some_and(|h| !h.is_finished());
             let needs_load = self.ensure_loaded.is_some()
                 && matches!(st.phase, ControllerPhase::Unloaded)
                 && !load_in_flight;
+            if needs_load {
+                st.loading_models = true;
+            }
             st.rec = RecState::Recording { locked };
             st.recording_id += 1;
             st.phase = ControllerPhase::Recording;
@@ -433,9 +456,6 @@ impl DictateController {
 
     async fn on_load_complete(&self) {
         let ready = self.live.is_ready().await || self.final_asr.is_ready().await;
-        if !ready {
-            return;
-        }
         let talk_key = self
             .config
             .read()
@@ -444,7 +464,8 @@ impl DictateController {
             .short_label()
             .to_owned();
         let mut st = self.inner.lock().await;
-        if st.rec == RecState::Idle && matches!(st.phase, ControllerPhase::Unloaded) {
+        st.loading_models = false;
+        if ready && st.rec == RecState::Idle && matches!(st.phase, ControllerPhase::Unloaded) {
             st.phase = ControllerPhase::Ready;
             st.phase_message = format!("Ready · hold {} to talk", talk_key);
         }
@@ -711,13 +732,33 @@ impl DictateController {
 
     /// Unloads ASR models when idle (used by `idle_timeout` with `idle_action = "unload"`).
     pub async fn unload_models(&self) -> bool {
-        if !self.is_idle().await {
+        let Ok(_model_guard) = self.model_lock.try_lock() else {
             return false;
+        };
+        {
+            let mut st = self.inner.lock().await;
+            let load_in_flight = st.load_task.as_ref().is_some_and(|h| !h.is_finished());
+            if !matches!(st.rec, RecState::Idle)
+                || st.loading_models
+                || st.unloading_models
+                || load_in_flight
+                || matches!(
+                    st.phase,
+                    ControllerPhase::Starting | ControllerPhase::Loading
+                )
+            {
+                return false;
+            }
+            st.unloading_models = true;
         }
         self.live.unload().await;
         self.final_asr.unload().await;
-        self.set_phase(ControllerPhase::Unloaded, "Idle (models unloaded)")
-            .await;
+        let mut st = self.inner.lock().await;
+        st.unloading_models = false;
+        if matches!(st.rec, RecState::Idle) {
+            st.phase = ControllerPhase::Unloaded;
+            st.phase_message = "Idle (models unloaded)".into();
+        }
         true
     }
 

@@ -188,7 +188,7 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
         let mut download_err: Option<String> = None;
 
         if !use_live {
-            info!("overlay disabled and final_pass enabled; skipping live ASR model");
+            info!("live_transcription disabled; skipping live ASR model");
         }
 
         if (use_live && !live_ok) || !final_ok {

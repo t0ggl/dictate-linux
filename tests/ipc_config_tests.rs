@@ -93,7 +93,7 @@ fn config_defaults_and_example_toml_are_valid() {
     assert_eq!(def.inject_mode, InjectMode::Auto);
     assert_eq!(def.talk_key, TalkKey::RightAlt);
     assert_eq!(def.hold_threshold_ms, 350);
-    assert_eq!(def.idle_timeout, 0);
+    assert_eq!(def.idle_timeout, 600);
     assert_eq!(def.idle_action, IdleAction::Unload);
     assert_eq!(FinalModel::default(), FinalModel::CohereTranscribeNano);
     assert_eq!(def.final_model, FinalModel::CohereTranscribeNano);
@@ -139,13 +139,17 @@ fn config_overrides_and_validation_errors() {
     assert!(Config::parse_toml("hold_threshold_ms = 0").is_err());
     assert!(Config::parse_toml("hands_free_limit_minutes = 0").is_err());
     assert!(Config::parse_toml("audio_retention_days = -2").is_err());
-    assert!(Config::parse_toml("overlay_enabled = false\nfinal_pass = false").is_err());
+    assert!(Config::parse_toml("live_transcription = false\nfinal_pass = false").is_err());
 
     let no_overlay = Config::parse_toml("overlay_enabled = false\nfinal_pass = true").unwrap();
-    assert!(!no_overlay.use_live_model());
-    let live_only = Config::parse_toml("overlay_enabled = true\nfinal_pass = false").unwrap();
+    assert!(no_overlay.use_live_model());
+    let no_live =
+        Config::parse_toml("overlay_enabled = true\nlive_transcription = false\nfinal_pass = true")
+            .unwrap();
+    assert!(!no_live.use_live_model());
+    let live_only = Config::parse_toml("live_transcription = true\nfinal_pass = false").unwrap();
     assert!(live_only.use_live_model());
-    let both = Config::parse_toml("overlay_enabled = true\nfinal_pass = true").unwrap();
+    let both = Config::parse_toml("live_transcription = true\nfinal_pass = true").unwrap();
     assert!(both.use_live_model());
 }
 

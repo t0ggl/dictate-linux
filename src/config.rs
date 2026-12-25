@@ -235,9 +235,14 @@ pub struct Config {
     pub duck_mode: DuckMode,
     /// Output volume percentage (0..=100) while ducked.
     pub duck_level: u8,
-    /// Re-run the final model over the first ~2.5 s so words appear earlier.
+    /// Re-run the accurate model over the first ~2.5 s so words appear earlier.
     pub early_words: bool,
-    /// Run the final-pass ASR model over the full recording on stop.
+    /// Run live streaming transcription while recording (Live Preview).
+    /// Can be disabled while keeping the overlay visible as a compact spinner pill.
+    /// Cannot both be `false` with `final_pass`.
+    pub live_transcription: bool,
+    /// Run the higher-accuracy ASR model over the full recording on stop (Accurate Transcription).
+    /// Cannot both be `false` with `live_transcription`.
     pub final_pass: bool,
     /// Live streaming model.
     pub live_model: LiveModel,
@@ -250,8 +255,8 @@ pub struct Config {
     /// Days to keep recorded WAV files (`0` = don't save / delete all, `-1` = keep forever).
     pub audio_retention_days: i32,
     /// Enable the floating `zwlr_layer_shell_v1` overlay.
-    /// When `false` and `final_pass` is `true`, the live streaming model is skipped completely.
-    /// Cannot both be `false` with `final_pass`.
+    /// Independent of `live_transcription`: when `live_transcription` is `false`,
+    /// shows a compact animated spinner pill so you know recording is active.
     pub overlay_enabled: bool,
     /// Additional window classes treated as terminals for `Ctrl+Shift+V` paste.
     pub terminal_classes: Vec<String>,
@@ -262,7 +267,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            idle_timeout: 0,
+            idle_timeout: 600,
             idle_action: IdleAction::Unload,
             inject_mode: InjectMode::Auto,
             restore_clipboard: true,
@@ -281,12 +286,13 @@ impl Default for Config {
             duck_mode: DuckMode::Streams,
             duck_level: 20,
             early_words: true,
+            live_transcription: true,
             final_pass: true,
             live_model: LiveModel::Nemotron560ms,
             final_model: FinalModel::CohereTranscribeNano,
             models_dir: None,
             socket_path: None,
-            audio_retention_days: 30,
+            audio_retention_days: 7,
             overlay_enabled: true,
             terminal_classes: Vec::new(),
             ort_threads: 0,
@@ -365,18 +371,17 @@ impl Config {
                 self.audio_retention_days
             )));
         }
-        if !self.overlay_enabled && !self.final_pass {
+        if !self.live_transcription && !self.final_pass {
             return Err(ConfigError::Validation(
-                "overlay_enabled and final_pass cannot both be false (at least one ASR model must remain enabled)".into(),
+                "live_transcription and final_pass cannot both be false (at least one transcription mode must remain enabled)".into(),
             ));
         }
         Ok(())
     }
 
     /// Returns whether the live streaming ASR model should be downloaded, loaded, and run.
-    /// Skips the live model when the overlay is disabled and final-pass transcription is enabled.
     pub fn use_live_model(&self) -> bool {
-        self.overlay_enabled || !self.final_pass
+        self.live_transcription
     }
 
     pub fn effective_models_dir(&self, paths: &AppPaths) -> PathBuf {

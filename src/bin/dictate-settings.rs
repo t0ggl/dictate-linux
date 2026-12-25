@@ -31,6 +31,7 @@ struct AppContext {
 impl AppContext {
     fn toast(&self, message: &str) {
         let toast = adw::Toast::new(message);
+        toast.set_use_markup(false);
         toast.set_timeout(3);
         self.toast_overlay.add_toast(toast);
     }
@@ -89,7 +90,7 @@ fn build_ui(app: &adw::Application) {
     let settings_page = build_settings_page(&ctx);
     let vocab_page = build_vocab_page(&ctx);
     let history_page = build_history_page(&ctx);
-    let status_page = build_status_page(&ctx);
+    let status_page = build_status_page(&ctx, &view_stack);
 
     let p_settings = view_stack.add_titled(&settings_page, Some("settings"), "Settings");
     p_settings.set_icon_name(Some("emblem-system-symbolic"));
@@ -163,6 +164,7 @@ struct SettingsWidgets {
     final_model: adw::ComboRow,
     remove_fillers: adw::SwitchRow,
     early_words: adw::SwitchRow,
+    live_transcription: adw::SwitchRow,
     final_pass: adw::SwitchRow,
     duck_audio: adw::SwitchRow,
     duck_mode: adw::ComboRow,
@@ -187,7 +189,10 @@ impl SettingsWidgets {
             .set_selected(final_model_to_idx(cfg.final_model));
         self.remove_fillers.set_active(cfg.remove_fillers);
         self.early_words.set_active(cfg.early_words);
+        self.live_transcription.set_active(cfg.live_transcription);
         self.final_pass.set_active(cfg.final_pass);
+        self.early_words
+            .set_sensitive(cfg.live_transcription && cfg.final_pass);
         self.duck_audio.set_active(cfg.duck_audio);
         self.duck_mode.set_selected(duck_mode_to_idx(cfg.duck_mode));
         self.duck_level.set_value(cfg.duck_level as f64);
@@ -209,6 +214,7 @@ impl SettingsWidgets {
         cfg.final_model = idx_to_final_model(self.final_model.selected());
         cfg.remove_fillers = self.remove_fillers.is_active();
         cfg.early_words = self.early_words.is_active();
+        cfg.live_transcription = self.live_transcription.is_active();
         cfg.final_pass = self.final_pass.is_active();
         cfg.duck_audio = self.duck_audio.is_active();
         cfg.duck_mode = idx_to_duck_mode(self.duck_mode.selected());
@@ -295,37 +301,51 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
     input_group.add(&press_return);
     page.add(&input_group);
 
-    // Group: Speech & Text
+    // Group: Speech & Overlay
     let asr_group = adw::PreferencesGroup::builder()
-        .title("Speech & Text")
-        .description("Model selection and transcript post-processing.")
+        .title("Speech & Overlay")
+        .description("Overlay, transcription modes, model selection, and text cleanup.")
         .build();
 
+    let overlay_enabled = adw::SwitchRow::builder()
+        .title("Overlay")
+        .subtitle(
+            "Show floating indicator while recording (compact spinner pill if Live Preview is off)",
+        )
+        .build();
+    let live_transcription = adw::SwitchRow::builder()
+        .title("Live Preview")
+        .subtitle("Stream partial text as you speak with the fast streaming model")
+        .build();
+    let final_pass = adw::SwitchRow::builder()
+        .title("Accurate Transcription")
+        .subtitle("Re-transcribe the full recording with the higher-accuracy model on stop")
+        .build();
+    let early_words = adw::SwitchRow::builder()
+        .title("Early Preview Words")
+        .subtitle(
+            "Use the accurate model for the first ~2.5 s while streaming (requires both above)",
+        )
+        .build();
     let final_model = combo_row(
-        "Final Model",
-        "Model used for the full final transcription pass",
+        "Accurate Model",
+        "Model used for Accurate Transcription",
         &[
             "Cohere Transcribe Nano (14 languages)",
             "Parakeet v3 (25 languages)",
             "Parakeet v2 (English)",
         ],
     );
-    let final_pass = adw::SwitchRow::builder()
-        .title("Final Pass")
-        .subtitle("Run the final-pass model over the full recording on stop")
-        .build();
-    let early_words = adw::SwitchRow::builder()
-        .title("Early Words")
-        .subtitle("Re-run the final model over the first ~2.5 s for faster preview")
-        .build();
     let remove_fillers = adw::SwitchRow::builder()
         .title("Remove Filler Words")
         .subtitle("Strip um, uh, er, ah, and mend punctuation")
         .build();
 
-    asr_group.add(&final_model);
+    asr_group.add(&overlay_enabled);
+    asr_group.add(&live_transcription);
     asr_group.add(&final_pass);
     asr_group.add(&early_words);
+    asr_group.add(&final_model);
     asr_group.add(&remove_fillers);
     page.add(&asr_group);
 
@@ -375,7 +395,7 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
         0.0,
         86_400.0,
         30.0,
-        0.0,
+        600.0,
     );
     let idle_action = combo_row(
         "Idle Action",
@@ -388,32 +408,30 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
         -1.0,
         3650.0,
         1.0,
-        30.0,
+        7.0,
     );
-    let overlay_enabled = adw::SwitchRow::builder()
-        .title("Live Overlay")
-        .subtitle("Show non-focus-stealing bottom overlay while recording")
-        .build();
-
     lifecycle_group.add(&idle_timeout);
     lifecycle_group.add(&idle_action);
     lifecycle_group.add(&audio_retention_days);
-    lifecycle_group.add(&overlay_enabled);
     page.add(&lifecycle_group);
 
-    // Group: Actions
-    let actions_group = adw::PreferencesGroup::builder()
-        .description(format!(
-            "Saved to {}. Live settings apply immediately; model, hotkey, and backend changes require restarting the daemon.",
-            ctx.paths.config_file.display()
-        ))
+    let root = gtk::Box::builder()
+        .orientation(Orientation::Vertical)
         .build();
+    page.set_vexpand(true);
+    root.append(&page);
+
+    let sep = gtk::Separator::new(Orientation::Horizontal);
+    root.append(&sep);
 
     let buttons_box = gtk::Box::builder()
         .orientation(Orientation::Horizontal)
-        .spacing(12)
+        .spacing(10)
         .halign(Align::End)
-        .margin_top(6)
+        .margin_top(10)
+        .margin_bottom(10)
+        .margin_start(16)
+        .margin_end(16)
         .build();
 
     let reset_btn = gtk::Button::with_label("Defaults");
@@ -422,8 +440,7 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
 
     buttons_box.append(&reset_btn);
     buttons_box.append(&save_btn);
-    actions_group.add(&buttons_box);
-    page.add(&actions_group);
+    root.append(&buttons_box);
 
     let widgets = Rc::new(SettingsWidgets {
         talk_key,
@@ -434,6 +451,7 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
         final_model,
         remove_fillers,
         early_words,
+        live_transcription,
         final_pass,
         duck_audio,
         duck_mode,
@@ -446,6 +464,52 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
     });
 
     widgets.apply_from(&ctx.config.borrow());
+
+    // Enforce that at least one of Live Preview or Accurate Transcription stays enabled,
+    // and keep Early Preview Words sensitive only when both are enabled.
+    let guarding = Rc::new(Cell::new(false));
+    {
+        let live_row = widgets.live_transcription.clone();
+        let widgets = widgets.clone();
+        let ctx = ctx.clone();
+        let guarding = guarding.clone();
+        live_row.connect_active_notify(move |row| {
+            if guarding.get() {
+                return;
+            }
+            if !row.is_active() && !widgets.final_pass.is_active() {
+                guarding.set(true);
+                row.set_active(true);
+                guarding.set(false);
+                ctx.toast("At least one of Live Preview or Accurate Transcription must stay on");
+                return;
+            }
+            widgets
+                .early_words
+                .set_sensitive(row.is_active() && widgets.final_pass.is_active());
+        });
+    }
+    {
+        let final_row = widgets.final_pass.clone();
+        let widgets = widgets.clone();
+        let ctx = ctx.clone();
+        let guarding = guarding.clone();
+        final_row.connect_active_notify(move |row| {
+            if guarding.get() {
+                return;
+            }
+            if !row.is_active() && !widgets.live_transcription.is_active() {
+                guarding.set(true);
+                row.set_active(true);
+                guarding.set(false);
+                ctx.toast("At least one of Live Preview or Accurate Transcription must stay on");
+                return;
+            }
+            widgets
+                .early_words
+                .set_sensitive(widgets.live_transcription.is_active() && row.is_active());
+        });
+    }
 
     {
         let widgets = widgets.clone();
@@ -470,7 +534,7 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
                     send_ipc_async(socket, IpcRequest::ReloadConfig, move |res| match res {
                         Ok(resp) if resp.ok => {
                             let msg = resp.message.as_deref().unwrap_or("applied settings");
-                            ctx.toast(&format!("Saved & {msg}"));
+                            ctx.toast(&format!("Saved — {msg}"));
                         }
                         Ok(resp) => {
                             let msg = resp.message.as_deref().unwrap_or("unknown error");
@@ -486,7 +550,7 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
         });
     }
 
-    page.upcast()
+    root.upcast()
 }
 
 fn talk_key_to_idx(k: TalkKey) -> u32 {
@@ -626,29 +690,11 @@ fn build_vocab_page(ctx: &AppContext) -> gtk::Widget {
         .halign(Align::End)
         .build();
 
-    let reload_disk_btn = gtk::Button::with_label("Reload from Disk");
-    let save_btn = gtk::Button::with_label("Save");
-    let save_reload_btn = gtk::Button::with_label("Save & Reload Vocab");
+    let save_reload_btn = gtk::Button::with_label("Save & Apply");
     save_reload_btn.add_css_class("suggested-action");
 
-    bar.append(&reload_disk_btn);
-    bar.append(&save_btn);
     bar.append(&save_reload_btn);
     root.append(&bar);
-
-    {
-        let buffer = buffer.clone();
-        let ctx = ctx.clone();
-        reload_disk_btn.connect_clicked(move |_| {
-            match std::fs::read_to_string(&ctx.paths.vocabulary_file) {
-                Ok(content) => {
-                    buffer.set_text(&content);
-                    ctx.toast("Reloaded vocabulary.txt from disk");
-                }
-                Err(err) => ctx.toast(&format!("Could not read vocabulary.txt: {err}")),
-            }
-        });
-    }
 
     let save_vocab = {
         let buffer = buffer.clone();
@@ -668,15 +714,6 @@ fn build_vocab_page(ctx: &AppContext) -> gtk::Widget {
     };
 
     {
-        let save_vocab = save_vocab.clone();
-        let ctx = ctx.clone();
-        save_btn.connect_clicked(move |_| match save_vocab() {
-            Ok(()) => ctx.toast("Saved vocabulary.txt"),
-            Err(err) => ctx.toast(&format!("Save failed: {err}")),
-        });
-    }
-
-    {
         let ctx = ctx.clone();
         save_reload_btn.connect_clicked(move |_| {
             if let Err(err) = save_vocab() {
@@ -690,7 +727,7 @@ fn build_vocab_page(ctx: &AppContext) -> gtk::Widget {
                     let msg = resp
                         .message
                         .unwrap_or_else(|| "vocabulary reloaded".to_owned());
-                    ctx.toast(&format!("Saved & {msg}"));
+                    ctx.toast(&format!("Saved — {msg}"));
                 }
                 Ok(resp) => {
                     let msg = resp.message.unwrap_or_else(|| "unknown error".to_owned());
@@ -939,7 +976,7 @@ fn build_history_page(ctx: &AppContext) -> gtk::Widget {
 // Status Tab
 // ---------------------------------------------------------------------------
 
-fn build_status_page(ctx: &AppContext) -> gtk::Widget {
+fn build_status_page(ctx: &AppContext, view_stack: &adw::ViewStack) -> gtk::Widget {
     let page = adw::PreferencesPage::new();
 
     let daemon_group = adw::PreferencesGroup::builder()
@@ -951,12 +988,6 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
         .title("Status")
         .subtitle("Checking…")
         .build();
-    let refresh_btn = gtk::Button::builder()
-        .icon_name("view-refresh-symbolic")
-        .valign(Align::Center)
-        .tooltip_text("Refresh status")
-        .build();
-    daemon_row.add_suffix(&refresh_btn);
 
     let phase_row = adw::ActionRow::builder()
         .title("Phase")
@@ -1000,26 +1031,31 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
     last_group.add(&last_row);
     page.add(&last_group);
 
-    let controls_group = adw::PreferencesGroup::builder()
-        .title("Quick Actions")
+    let root = gtk::Box::builder()
+        .orientation(Orientation::Vertical)
         .build();
+    page.set_vexpand(true);
+    root.append(&page);
+
+    root.append(&gtk::Separator::new(Orientation::Horizontal));
+
     let btn_box = gtk::Box::builder()
         .orientation(Orientation::Horizontal)
         .spacing(10)
         .halign(Align::End)
-        .margin_top(6)
+        .margin_top(10)
+        .margin_bottom(10)
+        .margin_start(16)
+        .margin_end(16)
         .build();
 
-    let reload_vocab_btn = gtk::Button::with_label("Reload Vocab");
-    let paste_last_btn = gtk::Button::with_label("Paste Last");
+    let restart_btn = gtk::Button::with_label("Restart Daemon");
     let quit_btn = gtk::Button::with_label("Stop Daemon");
     quit_btn.add_css_class("destructive-action");
 
-    btn_box.append(&reload_vocab_btn);
-    btn_box.append(&paste_last_btn);
     btn_box.append(&quit_btn);
-    controls_group.add(&btn_box);
-    page.add(&controls_group);
+    btn_box.append(&restart_btn);
+    root.append(&btn_box);
 
     let in_flight = Rc::new(Cell::new(false));
     let refresh_status = {
@@ -1125,13 +1161,20 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
 
     {
         let refresh_status = refresh_status.clone();
-        refresh_btn.connect_clicked(move |_| refresh_status());
+        view_stack.connect_visible_child_name_notify(move |stack| {
+            if stack.visible_child_name().as_deref() == Some("status") {
+                refresh_status();
+            }
+        });
     }
 
     {
         let refresh_status = refresh_status.clone();
-        glib::timeout_add_local(Duration::from_secs(3), move || {
-            refresh_status();
+        let view_stack = view_stack.clone();
+        glib::timeout_add_local(Duration::from_millis(100), move || {
+            if view_stack.visible_child_name().as_deref() == Some("status") {
+                refresh_status();
+            }
             glib::ControlFlow::Continue
         });
     }
@@ -1158,26 +1201,35 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
     {
         let ctx = ctx.clone();
         let refresh_status = refresh_status.clone();
-        reload_vocab_btn.connect_clicked(move |_| {
-            send_action(
-                ctx.clone(),
-                refresh_status.clone(),
-                IpcRequest::ReloadVocab,
-                "Vocabulary reloaded",
-            );
-        });
-    }
-
-    {
-        let ctx = ctx.clone();
-        let refresh_status = refresh_status.clone();
-        paste_last_btn.connect_clicked(move |_| {
-            send_action(
-                ctx.clone(),
-                refresh_status.clone(),
-                IpcRequest::PasteLast,
-                "Pasted last transcript",
-            );
+        restart_btn.connect_clicked(move |_| {
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let res = std::process::Command::new("systemctl")
+                    .args(["--user", "restart", "dictate.service"])
+                    .status();
+                let _ = tx.send(res);
+            });
+            let ctx = ctx.clone();
+            let refresh_status = refresh_status.clone();
+            glib::timeout_add_local(Duration::from_millis(50), move || match rx.try_recv() {
+                Ok(Ok(status)) if status.success() => {
+                    ctx.toast("Daemon restarted");
+                    refresh_status();
+                    glib::ControlFlow::Break
+                }
+                Ok(Ok(status)) => {
+                    ctx.toast(&format!("Restart failed (exit {status})"));
+                    refresh_status();
+                    glib::ControlFlow::Break
+                }
+                Ok(Err(err)) => {
+                    ctx.toast(&format!("Restart failed: {err}"));
+                    refresh_status();
+                    glib::ControlFlow::Break
+                }
+                Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+            });
         });
     }
 
@@ -1194,7 +1246,7 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
         });
     }
 
-    page.upcast()
+    root.upcast()
 }
 
 fn format_phase(phase: &ControllerPhase) -> &'static str {

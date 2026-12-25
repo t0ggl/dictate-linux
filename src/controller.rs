@@ -317,6 +317,7 @@ impl DictateController {
             st.overlay_state = OverlayState {
                 phase: OverlayPhase::Listening,
                 locked,
+                compact: !cfg.live_transcription,
                 finalized: String::new(),
                 volatile: String::new(),
                 level: 0.0,
@@ -357,13 +358,16 @@ impl DictateController {
 
         let inner_for_level = self.inner.clone();
         let overlay_for_level = self.overlay.clone();
+        let overlay_enabled = cfg.overlay_enabled;
         let on_level: LevelCallback = Arc::new(move |level| {
             if let Ok(mut st) = inner_for_level.try_lock()
                 && matches!(st.rec, RecState::Recording { .. })
                 && st.recording_id == rec_id
             {
                 st.overlay_state.level = level;
-                overlay_for_level.update(st.overlay_state.clone());
+                if overlay_enabled {
+                    overlay_for_level.update(st.overlay_state.clone());
+                }
             }
         });
 
@@ -375,7 +379,7 @@ impl DictateController {
             return Err(msg);
         }
 
-        {
+        if cfg.overlay_enabled {
             let st = self.inner.lock().await;
             if st.recording_id == rec_id && matches!(st.rec, RecState::Recording { .. }) {
                 self.overlay.show(st.overlay_state.clone());
@@ -410,7 +414,9 @@ impl DictateController {
             }
             st.rec = RecState::Recording { locked: true };
             st.overlay_state.locked = true;
-            self.overlay.update(st.overlay_state.clone());
+            if cfg.overlay_enabled {
+                self.overlay.update(st.overlay_state.clone());
+            }
             let limit = st
                 .hands_free_limit_override
                 .unwrap_or_else(|| Duration::from_secs(cfg.hands_free_limit_minutes * 60));
@@ -451,7 +457,9 @@ impl DictateController {
             st.phase_message = "Polishing…".into();
             st.last_activity = Instant::now();
             st.overlay_state.phase = OverlayPhase::Polishing;
-            self.overlay.update(st.overlay_state.clone());
+            if self.config.read().unwrap().overlay_enabled {
+                self.overlay.update(st.overlay_state.clone());
+            }
             st.hands_free_timer.take()
         };
         if let Some(t) = timer {
@@ -620,6 +628,7 @@ impl DictateController {
             let mut cur = self.config.write().unwrap();
             let needs_restart = cur.final_model != next.final_model
                 || cur.live_model != next.live_model
+                || cur.live_transcription != next.live_transcription
                 || cur.ort_threads != next.ort_threads
                 || cur.models_dir != next.models_dir
                 || cur.socket_path != next.socket_path

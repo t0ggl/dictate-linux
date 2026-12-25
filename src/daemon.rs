@@ -118,13 +118,16 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
         Arc::new(move || early_words),
     ));
 
+    let use_live = config.use_live_model();
     let nemotron_loader = nemotron.clone();
     let final_loader = final_asr.clone();
     let on_ensure_loaded = Arc::new(move || -> futures_like::BoxFuture {
         let n = nemotron_loader.clone();
         let p = final_loader.clone();
         Box::pin(async move {
-            let _ = n.ensure_loaded().await;
+            if use_live {
+                let _ = n.ensure_loaded().await;
+            }
             let _ = p.ensure_loaded().await;
         })
     });
@@ -177,17 +180,21 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
     let final_for_models = final_asr.clone();
     let talk_key_label = config.talk_key.short_label().to_owned();
     tokio::spawn(async move {
-        let mut live_ok = is_model_present(&models_root_bg, live_spec);
+        let mut live_ok = use_live && is_model_present(&models_root_bg, live_spec);
         let mut final_ok = is_model_present(&models_root_bg, final_spec);
         let mut download_err: Option<String> = None;
 
-        if !live_ok || !final_ok {
+        if !use_live {
+            info!("overlay disabled and final_pass enabled; skipping live ASR model");
+        }
+
+        if (use_live && !live_ok) || !final_ok {
             ctrl_for_models
                 .set_phase(ControllerPhase::Loading, "Downloading missing ASR models…")
                 .await;
             let root = models_root_bg.clone();
             let dl_res = tokio::task::spawn_blocking(move || {
-                if !is_model_present(&root, live_spec) {
+                if use_live && !is_model_present(&root, live_spec) {
                     download_model(&root, live_spec)?;
                 }
                 if !is_model_present(&root, final_spec) {
@@ -198,7 +205,7 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
             .await;
             match dl_res {
                 Ok(Ok(())) => {
-                    live_ok = is_model_present(&models_root_bg, live_spec);
+                    live_ok = use_live && is_model_present(&models_root_bg, live_spec);
                     final_ok = is_model_present(&models_root_bg, final_spec);
                 }
                 Ok(Err(e)) => {

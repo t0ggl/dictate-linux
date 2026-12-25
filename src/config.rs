@@ -242,6 +242,8 @@ pub struct Config {
     /// Days to keep recorded WAV files (`0` = don't save / delete all, `-1` = keep forever).
     pub audio_retention_days: i32,
     /// Enable the floating `zwlr_layer_shell_v1` overlay.
+    /// When `false` and `final_pass` is `true`, the live streaming model is skipped completely.
+    /// Cannot both be `false` with `final_pass`.
     pub overlay_enabled: bool,
     /// Additional window classes treated as terminals for `Ctrl+Shift+V` paste.
     pub terminal_classes: Vec<String>,
@@ -330,7 +332,18 @@ impl Config {
                 self.audio_retention_days
             )));
         }
+        if !self.overlay_enabled && !self.final_pass {
+            return Err(ConfigError::Validation(
+                "overlay_enabled and final_pass cannot both be false (at least one ASR model must remain enabled)".into(),
+            ));
+        }
         Ok(())
+    }
+
+    /// Returns whether the live streaming ASR model should be downloaded, loaded, and run.
+    /// Skips the live model when the overlay is disabled and final-pass transcription is enabled.
+    pub fn use_live_model(&self) -> bool {
+        self.overlay_enabled || !self.final_pass
     }
 
     pub fn effective_models_dir(&self, paths: &AppPaths) -> PathBuf {

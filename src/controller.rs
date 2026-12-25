@@ -311,24 +311,29 @@ impl DictateController {
             hk.set_recording(true);
         }
 
-        // Wire live transcript updates into overlay.
-        let inner_for_live = self.inner.clone();
-        let overlay_for_live = self.overlay.clone();
-        let live_cb: TranscriptCallback = Arc::new(move |finalized, volatile| {
-            if let Ok(mut st) = inner_for_live.try_lock()
-                && matches!(st.rec, RecState::Recording { .. })
-                && st.recording_id == rec_id
-            {
-                st.overlay_state.finalized = finalized;
-                st.overlay_state.volatile = volatile;
-                overlay_for_live.update(st.overlay_state.clone());
-            }
-        });
-        self.live.begin(live_cb).await;
+        let use_live = cfg.use_live_model();
+        if use_live {
+            // Wire live transcript updates into overlay.
+            let inner_for_live = self.inner.clone();
+            let overlay_for_live = self.overlay.clone();
+            let live_cb: TranscriptCallback = Arc::new(move |finalized, volatile| {
+                if let Ok(mut st) = inner_for_live.try_lock()
+                    && matches!(st.rec, RecState::Recording { .. })
+                    && st.recording_id == rec_id
+                {
+                    st.overlay_state.finalized = finalized;
+                    st.overlay_state.volatile = volatile;
+                    overlay_for_live.update(st.overlay_state.clone());
+                }
+            });
+            self.live.begin(live_cb).await;
+        }
 
         let live_for_audio = self.live.clone();
         let on_chunk = Arc::new(move |chunk: &[f32]| {
-            live_for_audio.feed(chunk);
+            if use_live {
+                live_for_audio.feed(chunk);
+            }
         });
 
         let inner_for_level = self.inner.clone();
@@ -441,7 +446,11 @@ impl DictateController {
         }
 
         let samples = self.audio.stop().await;
-        let live_text = self.live.finish().await;
+        let live_text = if cfg.use_live_model() {
+            self.live.finish().await
+        } else {
+            String::new()
+        };
 
         let vocab = self.vocab.read().unwrap().clone();
         let mut text = vocab.apply_aliases(&live_text);
@@ -522,7 +531,9 @@ impl DictateController {
 
         let _ = self.audio.stop().await;
         self.ducker.restore(false).await;
-        self.live.cancel().await;
+        if self.config.read().unwrap().use_live_model() {
+            self.live.cancel().await;
+        }
 
         let sounds_on = self.config.read().unwrap().sounds;
         if !quietly && sounds_on {

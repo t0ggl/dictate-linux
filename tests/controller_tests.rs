@@ -58,6 +58,9 @@ impl AudioCapture for FakeAudio {
 struct FakeLiveAsr {
     ready: Mutex<bool>,
     text: Mutex<String>,
+    begins: Mutex<usize>,
+    feeds: Mutex<usize>,
+    finishes: Mutex<usize>,
     cancelled: Mutex<usize>,
 }
 
@@ -67,13 +70,17 @@ impl LiveAsrEngine for FakeLiveAsr {
         *self.ready.lock().unwrap()
     }
     async fn begin(&self, on_change: TranscriptCallback) {
+        *self.begins.lock().unwrap() += 1;
         let t = self.text.lock().unwrap().clone();
         if !t.is_empty() {
             on_change(t, String::new());
         }
     }
-    fn feed(&self, _samples: &[f32]) {}
+    fn feed(&self, _samples: &[f32]) {
+        *self.feeds.lock().unwrap() += 1;
+    }
     async fn finish(&self) -> String {
+        *self.finishes.lock().unwrap() += 1;
         self.text.lock().unwrap().clone()
     }
     async fn cancel(&self) {
@@ -195,6 +202,9 @@ fn build_harness(mut cfg: Config) -> Harness {
     let live = Arc::new(FakeLiveAsr {
         ready: Mutex::new(true),
         text: Mutex::new("um live text".into()),
+        begins: Mutex::new(0),
+        feeds: Mutex::new(0),
+        finishes: Mutex::new(0),
         cancelled: Mutex::new(0),
     });
     let final_asr = Arc::new(FakeFinalAsr {
@@ -356,6 +366,25 @@ async fn mic_failure_recovers_to_failed_status_and_allows_retry() {
     assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Recording);
     h.ctrl.cancel_recording(true).await;
     assert_eq!(h.ctrl.status().await.phase, ControllerPhase::Ready);
+}
+
+#[tokio::test]
+async fn disabling_overlay_with_final_pass_skips_live_model() {
+    let mut cfg = Config::default();
+    cfg.overlay_enabled = false;
+    cfg.final_pass = true;
+    let h = build_harness(cfg);
+
+    h.ctrl.start_command().await.unwrap();
+    let out = h.ctrl.stop_recording().await.unwrap();
+    assert_eq!(out, "Final polished text.");
+    assert_eq!(*h.live.begins.lock().unwrap(), 0);
+    assert_eq!(*h.live.feeds.lock().unwrap(), 0);
+    assert_eq!(*h.live.finishes.lock().unwrap(), 0);
+    assert_eq!(
+        *h.injector.inserted.lock().unwrap(),
+        vec!["Final polished text.".to_owned()]
+    );
 }
 
 #[tokio::test]

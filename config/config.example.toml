@@ -58,6 +58,9 @@ ort_threads = 0
 audio_retention_days = 30
 
 # Overlay (zwlr_layer_shell_v1)
+# Setting overlay_enabled = false with final_pass = true skips the live model
+# entirely and only runs the final model on stop. overlay_enabled and final_pass
+# cannot both be false.
 overlay_enabled = true
 
 # Extra window classes treated as terminals for Ctrl+Shift+V paste (optional).

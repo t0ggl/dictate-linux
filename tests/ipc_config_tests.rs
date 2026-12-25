@@ -139,6 +139,14 @@ fn config_overrides_and_validation_errors() {
     assert!(Config::parse_toml("hold_threshold_ms = 0").is_err());
     assert!(Config::parse_toml("hands_free_limit_minutes = 0").is_err());
     assert!(Config::parse_toml("audio_retention_days = -2").is_err());
+    assert!(Config::parse_toml("overlay_enabled = false\nfinal_pass = false").is_err());
+
+    let no_overlay = Config::parse_toml("overlay_enabled = false\nfinal_pass = true").unwrap();
+    assert!(!no_overlay.use_live_model());
+    let live_only = Config::parse_toml("overlay_enabled = true\nfinal_pass = false").unwrap();
+    assert!(live_only.use_live_model());
+    let both = Config::parse_toml("overlay_enabled = true\nfinal_pass = true").unwrap();
+    assert!(both.use_live_model());
 }
 
 #[tokio::test]

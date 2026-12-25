@@ -1,6 +1,7 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -14,7 +15,7 @@ use dictate_linux::config::{
 };
 use dictate_linux::controller::{ControllerPhase, StatusSnapshot};
 use dictate_linux::history::{HistoryEntry, HistoryStore};
-use dictate_linux::ipc::{IpcRequest, send_request_blocking};
+use dictate_linux::ipc::{IpcRequest, IpcResponse, send_request_blocking};
 use dictate_linux::vocabulary::STARTER_VOCABULARY;
 
 const APP_ID: &str = "io.github.t0ggl.dictate.Settings";
@@ -37,6 +38,29 @@ impl AppContext {
     fn socket_path(&self) -> PathBuf {
         self.config.borrow().effective_socket_path(&self.paths)
     }
+}
+
+/// Runs a blocking IPC request on a background thread and invokes `on_done` on the GTK main loop
+/// so slow or busy daemon responses never freeze the UI or trigger compositor "not responding" dialogs.
+fn send_ipc_async<F>(socket: PathBuf, req: IpcRequest, on_done: F)
+where
+    F: FnOnce(anyhow::Result<IpcResponse>) + 'static,
+{
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(send_request_blocking(&socket, &req));
+    });
+    let mut on_done = Some(on_done);
+    glib::timeout_add_local(Duration::from_millis(25), move || match rx.try_recv() {
+        Ok(res) => {
+            if let Some(cb) = on_done.take() {
+                cb(res);
+            }
+            glib::ControlFlow::Break
+        }
+        Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+    });
 }
 
 fn main() -> glib::ExitCode {
@@ -661,7 +685,8 @@ fn build_vocab_page(ctx: &AppContext) -> gtk::Widget {
                 return;
             }
             let socket = ctx.socket_path();
-            match send_request_blocking(&socket, &IpcRequest::ReloadVocab) {
+            let ctx = ctx.clone();
+            send_ipc_async(socket, IpcRequest::ReloadVocab, move |res| match res {
                 Ok(resp) if resp.ok => {
                     let msg = resp
                         .message
@@ -675,7 +700,7 @@ fn build_vocab_page(ctx: &AppContext) -> gtk::Widget {
                 Err(_) => {
                     ctx.toast("Saved vocabulary.txt (daemon not running)");
                 }
-            }
+            });
         });
     }
 
@@ -997,6 +1022,7 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
     controls_group.add(&btn_box);
     page.add(&controls_group);
 
+    let in_flight = Rc::new(Cell::new(false));
     let refresh_status = {
         let ctx = ctx.clone();
         let daemon_row = daemon_row.clone();
@@ -1006,77 +1032,93 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
         let live_model_row = live_model_row.clone();
         let final_model_row = final_model_row.clone();
         let last_row = last_row.clone();
+        let in_flight = in_flight.clone();
 
         Rc::new(move || {
+            if in_flight.replace(true) {
+                return;
+            }
             let cfg = ctx.config.borrow().clone();
             let models_root = cfg.effective_models_dir(&ctx.paths);
             let live_spec = live_model_spec(cfg.live_model);
             let final_spec = final_model_spec(cfg.final_model);
             let live_on_disk = is_model_present(&models_root, live_spec);
             let final_on_disk = is_model_present(&models_root, final_spec);
-
-            let disk_label = |present: bool| if present { "downloaded" } else { "missing" };
-
             let socket = cfg.effective_socket_path(&ctx.paths);
-            match send_request_blocking(&socket, &IpcRequest::Status) {
-                Ok(resp) if resp.ok => {
-                    if let Some(raw) = resp.status
-                        && let Ok(st) = serde_json::from_value::<StatusSnapshot>(raw)
-                    {
-                        daemon_row.set_subtitle("Running");
-                        let phase_name = format_phase(&st.phase);
-                        phase_row.set_subtitle(&format!("{phase_name} — {}", st.message));
-                        ime_row.set_subtitle(if st.ime_available {
-                            "Available (zwp_input_method_manager_v2)"
-                        } else {
-                            "Unavailable (using clipboard + paste fallback)"
-                        });
-                        vocab_row.set_subtitle(&st.vocab_entries.to_string());
+
+            let ctx = ctx.clone();
+            let daemon_row = daemon_row.clone();
+            let phase_row = phase_row.clone();
+            let ime_row = ime_row.clone();
+            let vocab_row = vocab_row.clone();
+            let live_model_row = live_model_row.clone();
+            let final_model_row = final_model_row.clone();
+            let last_row = last_row.clone();
+            let in_flight = in_flight.clone();
+
+            send_ipc_async(socket, IpcRequest::Status, move |res| {
+                in_flight.set(false);
+                let disk_label = |present: bool| if present { "downloaded" } else { "missing" };
+                match res {
+                    Ok(resp) if resp.ok => {
+                        if let Some(raw) = resp.status
+                            && let Ok(st) = serde_json::from_value::<StatusSnapshot>(raw)
+                        {
+                            daemon_row.set_subtitle("Running");
+                            let phase_name = format_phase(&st.phase);
+                            phase_row.set_subtitle(&format!("{phase_name} — {}", st.message));
+                            ime_row.set_subtitle(if st.ime_available {
+                                "Available (zwp_input_method_manager_v2)"
+                            } else {
+                                "Unavailable (using clipboard + paste fallback)"
+                            });
+                            vocab_row.set_subtitle(&st.vocab_entries.to_string());
+                            live_model_row.set_subtitle(&format!(
+                                "{}  ·  {}  ·  {}",
+                                live_spec.id,
+                                disk_label(live_on_disk),
+                                if st.live_ready { "loaded" } else { "unloaded" }
+                            ));
+                            final_model_row.set_subtitle(&format!(
+                                "{}  ·  {}  ·  {}",
+                                st.final_model,
+                                disk_label(final_on_disk),
+                                if st.final_ready { "loaded" } else { "unloaded" }
+                            ));
+                            let last_text = if st.last_transcript.is_empty() {
+                                "(none yet)"
+                            } else {
+                                st.last_transcript.as_str()
+                            };
+                            last_row.set_title(last_text);
+                            return;
+                        }
+                        daemon_row.set_subtitle("Running (unexpected status payload)");
+                    }
+                    _ => {
+                        daemon_row.set_subtitle("Not running");
+                        phase_row.set_subtitle("Idle");
+                        ime_row.set_subtitle("Unknown (daemon not running)");
+                        vocab_row.set_subtitle("—");
                         live_model_row.set_subtitle(&format!(
-                            "{}  ·  {}  ·  {}",
+                            "{}  ·  {}  ·  daemon stopped",
                             live_spec.id,
-                            disk_label(live_on_disk),
-                            if st.live_ready { "loaded" } else { "unloaded" }
+                            disk_label(live_on_disk)
                         ));
                         final_model_row.set_subtitle(&format!(
-                            "{}  ·  {}  ·  {}",
-                            st.final_model,
-                            disk_label(final_on_disk),
-                            if st.final_ready { "loaded" } else { "unloaded" }
+                            "{}  ·  {}  ·  daemon stopped",
+                            final_spec.id,
+                            disk_label(final_on_disk)
                         ));
-                        let last_text = if st.last_transcript.is_empty() {
+                        let latest = ctx.history.latest_text().unwrap_or_default();
+                        last_row.set_title(if latest.is_empty() {
                             "(none yet)"
                         } else {
-                            st.last_transcript.as_str()
-                        };
-                        last_row.set_title(last_text);
-                        return;
+                            &latest
+                        });
                     }
-                    daemon_row.set_subtitle("Running (unexpected status payload)");
                 }
-                _ => {
-                    daemon_row.set_subtitle("Not running");
-                    phase_row.set_subtitle("Idle");
-                    ime_row.set_subtitle("Unknown (daemon not running)");
-                    vocab_row.set_subtitle("—");
-                    live_model_row.set_subtitle(&format!(
-                        "{}  ·  {}  ·  daemon stopped",
-                        live_spec.id,
-                        disk_label(live_on_disk)
-                    ));
-                    final_model_row.set_subtitle(&format!(
-                        "{}  ·  {}  ·  daemon stopped",
-                        final_spec.id,
-                        disk_label(final_on_disk)
-                    ));
-                    let latest = ctx.history.latest_text().unwrap_or_default();
-                    last_row.set_title(if latest.is_empty() {
-                        "(none yet)"
-                    } else {
-                        &latest
-                    });
-                }
-            }
+            });
         })
     };
 
@@ -1098,18 +1140,20 @@ fn build_status_page(ctx: &AppContext) -> gtk::Widget {
     let send_action =
         |ctx: AppContext, refresh: Rc<dyn Fn()>, req: IpcRequest, ok_fallback: &'static str| {
             let socket = ctx.socket_path();
-            match send_request_blocking(&socket, &req) {
-                Ok(resp) if resp.ok => {
-                    ctx.toast(resp.message.as_deref().unwrap_or(ok_fallback));
+            send_ipc_async(socket, req, move |res| {
+                match res {
+                    Ok(resp) if resp.ok => {
+                        ctx.toast(resp.message.as_deref().unwrap_or(ok_fallback));
+                    }
+                    Ok(resp) => {
+                        ctx.toast(resp.message.as_deref().unwrap_or("Command failed"));
+                    }
+                    Err(_) => {
+                        ctx.toast("Daemon is not running");
+                    }
                 }
-                Ok(resp) => {
-                    ctx.toast(resp.message.as_deref().unwrap_or("Command failed"));
-                }
-                Err(_) => {
-                    ctx.toast("Daemon is not running");
-                }
-            }
-            refresh();
+                refresh();
+            });
         };
 
     {

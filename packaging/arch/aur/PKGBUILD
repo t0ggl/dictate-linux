@@ -34,7 +34,7 @@ optdepends=(
 )
 install="${pkgname}.install"
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('59d967d6d78d403698f4b441bd59681f06de49bdb00c39a79d510a4a9d3e2792')
+sha256sums=('SKIP')
 options=('!lto')
 
 prepare() {

@@ -30,7 +30,7 @@ runs:
     - name: Trust workspace directory in Git
       shell: bash
       run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
-    - uses: actions/cache@v4
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: |
           /root/.cargo/registry/index

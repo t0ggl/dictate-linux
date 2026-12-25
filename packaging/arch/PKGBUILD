@@ -1,4 +1,4 @@
-# Maintainer: t0ggl
+# Maintainer: t0ggl <t0ggl@proton.me>
 
 pkgname=dictate-linux
 pkgver=1.0.0
@@ -33,7 +33,8 @@ optdepends=(
   'wtype: fallback for paste shortcuts if compositor lacks virtual-keyboard support'
 )
 install="${pkgname}.install"
-# Builds directly from this local checkout (repo is private).
+# Builds directly from this local checkout (for testing and CI).
+# The AUR-published PKGBUILD lives in packaging/arch/aur/.
 source=()
 sha256sums=()
 options=('!lto')
@@ -88,4 +89,6 @@ package() {
     "${pkgdir}/usr/share/doc/${pkgname}/config.example.toml"
   install -Dm644 "${root}/README.md" \
     "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 "${root}/LICENSE" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

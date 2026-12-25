@@ -33,13 +33,16 @@ jobs:
           set -euo pipefail
           CARGO_VER="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
           ARCH_VER="$(awk -F'=' '/^pkgver=/ { print $2; exit }' packaging/arch/PKGBUILD)"
+          AUR_VER="$(awk -F'=' '/^pkgver=/ { print $2; exit }' packaging/arch/aur/PKGBUILD)"
           RPM_VER="$(awk '/^Version:/ { print $2; exit }' packaging/fedora/dictate-linux.spec)"
 
-          echo "Cargo.toml: ${CARGO_VER}"
-          echo "PKGBUILD:   ${ARCH_VER}"
-          echo "RPM spec:   ${RPM_VER}"
+          echo "Cargo.toml:   ${CARGO_VER}"
+          echo "PKGBUILD:     ${ARCH_VER}"
+          echo "AUR PKGBUILD: ${AUR_VER}"
+          echo "RPM spec:     ${RPM_VER}"
 
           test "${CARGO_VER}" = "${ARCH_VER}"
+          test "${CARGO_VER}" = "${AUR_VER}"
           test "${CARGO_VER}" = "${RPM_VER}"
 
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then

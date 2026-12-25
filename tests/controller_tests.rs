@@ -421,9 +421,7 @@ async fn hands_free_timeout_auto_finishes_recording() {
 
 fn build_harness_with_loader(
     mut cfg: Config,
-    loader: Arc<
-        dyn Fn() -> dictate_linux::controller::futures_like::BoxFuture + Send + Sync,
-    >,
+    loader: Arc<dyn Fn() -> dictate_linux::controller::futures_like::BoxFuture + Send + Sync>,
 ) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     cfg.audio_retention_days = 0;
@@ -493,24 +491,26 @@ async fn unloaded_starts_recording_immediately_and_waits_for_load_on_stop() {
         let load_calls = load_calls.clone();
         let live_slot = live_slot.clone();
         let final_slot = final_slot.clone();
-        Arc::new(move || -> dictate_linux::controller::futures_like::BoxFuture {
-            let release_load = release_load.clone();
-            let load_started = load_started.clone();
-            let load_calls = load_calls.clone();
-            let live_slot = live_slot.clone();
-            let final_slot = final_slot.clone();
-            Box::pin(async move {
-                *load_calls.lock().unwrap() += 1;
-                load_started.notify_one();
-                release_load.notified().await;
-                if let Some(live) = live_slot.lock().unwrap().as_ref() {
-                    *live.ready.lock().unwrap() = true;
-                }
-                if let Some(final_asr) = final_slot.lock().unwrap().as_ref() {
-                    *final_asr.ready.lock().unwrap() = true;
-                }
-            })
-        })
+        Arc::new(
+            move || -> dictate_linux::controller::futures_like::BoxFuture {
+                let release_load = release_load.clone();
+                let load_started = load_started.clone();
+                let load_calls = load_calls.clone();
+                let live_slot = live_slot.clone();
+                let final_slot = final_slot.clone();
+                Box::pin(async move {
+                    *load_calls.lock().unwrap() += 1;
+                    load_started.notify_one();
+                    release_load.notified().await;
+                    if let Some(live) = live_slot.lock().unwrap().as_ref() {
+                        *live.ready.lock().unwrap() = true;
+                    }
+                    if let Some(final_asr) = final_slot.lock().unwrap().as_ref() {
+                        *final_asr.ready.lock().unwrap() = true;
+                    }
+                })
+            },
+        )
     };
 
     let h = build_harness_with_loader(Config::default(), loader);
@@ -562,18 +562,20 @@ async fn cancel_while_loading_transitions_to_ready_when_load_finishes() {
         let release_load = release_load.clone();
         let load_started = load_started.clone();
         let final_slot = final_slot.clone();
-        Arc::new(move || -> dictate_linux::controller::futures_like::BoxFuture {
-            let release_load = release_load.clone();
-            let load_started = load_started.clone();
-            let final_slot = final_slot.clone();
-            Box::pin(async move {
-                load_started.notify_one();
-                release_load.notified().await;
-                if let Some(final_asr) = final_slot.lock().unwrap().as_ref() {
-                    *final_asr.ready.lock().unwrap() = true;
-                }
-            })
-        })
+        Arc::new(
+            move || -> dictate_linux::controller::futures_like::BoxFuture {
+                let release_load = release_load.clone();
+                let load_started = load_started.clone();
+                let final_slot = final_slot.clone();
+                Box::pin(async move {
+                    load_started.notify_one();
+                    release_load.notified().await;
+                    if let Some(final_asr) = final_slot.lock().unwrap().as_ref() {
+                        *final_asr.ready.lock().unwrap() = true;
+                    }
+                })
+            },
+        )
     };
 
     let h = build_harness_with_loader(Config::default(), loader);

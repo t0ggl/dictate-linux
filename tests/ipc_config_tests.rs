@@ -201,7 +201,11 @@ async fn unix_socket_ipc_end_to_end() {
     let status_json = st.status.unwrap();
     assert_eq!(status_json["phase"], "ready");
     #[cfg(target_os = "linux")]
-    assert!(status_json["memory_rss_bytes"].as_u64().is_some_and(|b| b > 0));
+    assert!(
+        status_json["memory_rss_bytes"]
+            .as_u64()
+            .is_some_and(|b| b > 0)
+    );
 
     // start + stop
     assert!(send_request(&sock, &IpcRequest::Start).await.unwrap().ok);

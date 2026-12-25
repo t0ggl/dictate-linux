@@ -24,6 +24,8 @@ use crate::overlay::{Overlay, OverlayPhase, OverlayState};
 
 const OVERLAY_WIDTH: u32 = 680;
 const OVERLAY_HEIGHT: u32 = 176;
+const COMPACT_WIDTH: u32 = 390;
+const COMPACT_HEIGHT: u32 = 52;
 const MARGIN_BOTTOM: i32 = 40;
 const CORNER_RADIUS: f64 = 12.0;
 
@@ -256,10 +258,20 @@ impl Drop for ActiveSurface {
     }
 }
 
+fn surface_dims(state: &OverlayState) -> (u32, u32) {
+    if state.compact {
+        (COMPACT_WIDTH, COMPACT_HEIGHT)
+    } else {
+        (OVERLAY_WIDTH, OVERLAY_HEIGHT)
+    }
+}
+
 fn create_active_surface(
     conn: &Connection,
     event_queue: &mut wayland_client::EventQueue<ShellGlobals>,
     globals: &mut ShellGlobals,
+    width: u32,
+    height: u32,
 ) -> anyhow::Result<ActiveSurface> {
     let qh = event_queue.handle();
     let compositor = globals
@@ -289,7 +301,7 @@ fn create_active_surface(
         &qh,
         (),
     );
-    layer_surface.set_size(OVERLAY_WIDTH, OVERLAY_HEIGHT);
+    layer_surface.set_size(width, height);
     layer_surface.set_anchor(Anchor::Bottom);
     layer_surface.set_margin(0, 0, MARGIN_BOTTOM, 0);
     layer_surface.set_exclusive_zone(-1);
@@ -300,8 +312,8 @@ fn create_active_surface(
     surface.commit();
     event_queue.roundtrip(globals)?;
 
-    let stride = OVERLAY_WIDTH * 4;
-    let size = (stride * OVERLAY_HEIGHT) as usize;
+    let stride = width * 4;
+    let size = (stride * height) as usize;
     let name = CString::new("dictate-overlay-shm")?;
     let raw_fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
     if raw_fd < 0 {
@@ -314,8 +326,8 @@ fn create_active_surface(
     let pool = shm.create_pool(shm_file.as_fd(), size as i32, &qh, ());
     let buffer = pool.create_buffer(
         0,
-        OVERLAY_WIDTH as i32,
-        OVERLAY_HEIGHT as i32,
+        width as i32,
+        height as i32,
         stride as i32,
         Format::Argb8888,
         &qh,
@@ -329,8 +341,8 @@ fn create_active_surface(
         shm_file,
         _pool: pool,
         buffer,
-        width: OVERLAY_WIDTH,
-        height: OVERLAY_HEIGHT,
+        width,
+        height,
     })
 }
 
@@ -371,9 +383,14 @@ fn run_overlay_loop(rx: mpsc::Receiver<OverlayCmd>) -> anyhow::Result<()> {
 
         match rx.recv_timeout(timeout) {
             Ok(OverlayCmd::Show(st)) => {
+                let (w, h) = surface_dims(&st);
+                let needs_new = active
+                    .as_ref()
+                    .is_none_or(|s| s.width != w || s.height != h);
                 current_state = Some(st);
-                if active.is_none() {
-                    match create_active_surface(&conn, &mut event_queue, &mut globals) {
+                if needs_new {
+                    active = None;
+                    match create_active_surface(&conn, &mut event_queue, &mut globals, w, h) {
                         Ok(s) => active = Some(s),
                         Err(e) => warn!(error = %e, "failed to create overlay layer surface"),
                     }
@@ -381,7 +398,16 @@ fn run_overlay_loop(rx: mpsc::Receiver<OverlayCmd>) -> anyhow::Result<()> {
                 dirty = true;
             }
             Ok(OverlayCmd::Update(st)) => {
+                let (w, h) = surface_dims(&st);
+                let size_changed = active
+                    .as_ref()
+                    .is_some_and(|s| s.width != w || s.height != h);
                 current_state = Some(st);
+                if size_changed {
+                    drop(active.take());
+                    active =
+                        create_active_surface(&conn, &mut event_queue, &mut globals, w, h).ok();
+                }
                 dirty = true;
             }
             Ok(OverlayCmd::Hide) => {
@@ -398,14 +424,29 @@ fn run_overlay_loop(rx: mpsc::Receiver<OverlayCmd>) -> anyhow::Result<()> {
         while let Ok(cmd) = rx.try_recv() {
             match cmd {
                 OverlayCmd::Show(st) => {
+                    let (w, h) = surface_dims(&st);
+                    let needs_new = active
+                        .as_ref()
+                        .is_none_or(|s| s.width != w || s.height != h);
                     current_state = Some(st);
-                    if active.is_none() {
-                        active = create_active_surface(&conn, &mut event_queue, &mut globals).ok();
+                    if needs_new {
+                        drop(active.take());
+                        active =
+                            create_active_surface(&conn, &mut event_queue, &mut globals, w, h).ok();
                     }
                     dirty = true;
                 }
                 OverlayCmd::Update(st) => {
+                    let (w, h) = surface_dims(&st);
+                    let size_changed = active
+                        .as_ref()
+                        .is_some_and(|s| s.width != w || s.height != h);
                     current_state = Some(st);
+                    if size_changed {
+                        drop(active.take());
+                        active =
+                            create_active_surface(&conn, &mut event_queue, &mut globals, w, h).ok();
+                    }
                     dirty = true;
                 }
                 OverlayCmd::Hide => {
@@ -424,9 +465,14 @@ fn run_overlay_loop(rx: mpsc::Receiver<OverlayCmd>) -> anyhow::Result<()> {
         }
 
         if let (Some(surface), Some(state)) = (active.as_mut(), current_state.as_ref()) {
-            // Re-render periodically so the elapsed timer ticks even during silence.
-            if dirty || last_render.elapsed() >= Duration::from_millis(250) {
-                if let Ok(pixels) = render_overlay(surface.width, surface.height, state) {
+            // Animate spinner and mic-level bars smoothly (~16 fps) while the overlay is visible.
+            if dirty || last_render.elapsed() >= Duration::from_millis(60) {
+                let res = if state.compact {
+                    render_compact_overlay(surface.width, surface.height, state)
+                } else {
+                    render_overlay(surface.width, surface.height, state)
+                };
+                if let Ok(pixels) = res {
                     let _ = surface.shm_file.rewind();
                     let _ = surface.shm_file.write_all(&pixels);
                     let _ = surface.shm_file.flush();
@@ -482,20 +528,17 @@ fn render_overlay(width: u32, height: u32, state: &OverlayState) -> anyhow::Resu
         cr.set_line_width(1.0);
         cr.stroke()?;
 
-        // Header: live indicator dot, elapsed timer, status text, and "esc cancels".
+        // Header: rotating spinner, mic-level bars while listening, elapsed timer, status text, and "esc cancels".
         let header_y = 22.0;
-        let dot_radius = if state.phase == OverlayPhase::Listening {
-            4.0 + state.level.clamp(0.0, 1.0) as f64 * 3.2
-        } else {
-            4.0
-        };
+        let elapsed_dur = state.started_at.elapsed();
+        let mut x = 22.0;
+        draw_spinner(&cr, x, header_y, 6.5, elapsed_dur);
+        x += 17.0;
+
         if state.phase == OverlayPhase::Listening {
-            cr.set_source_rgba(LIVE_R, LIVE_G, LIVE_B, 1.0);
-        } else {
-            cr.set_source_rgba(LABEL_R, LABEL_G, LABEL_B, 1.0);
+            draw_level_bars(&cr, x, header_y, state.level, elapsed_dur);
+            x += 22.0;
         }
-        cr.arc(20.0, header_y, dot_radius, 0.0, std::f64::consts::TAU);
-        cr.fill()?;
 
         let mono_font = pango::FontDescription::from_string("monospace 10");
         let elapsed = state.elapsed_text(Instant::now());
@@ -504,7 +547,7 @@ fn render_overlay(width: u32, height: u32, state: &OverlayState) -> anyhow::Resu
         elapsed_layout.set_text(&elapsed);
         let (elapsed_w, elapsed_h) = elapsed_layout.pixel_size();
         cr.set_source_rgba(FG_R, FG_G, FG_B, 1.0);
-        cr.move_to(34.0, header_y - elapsed_h as f64 / 2.0);
+        cr.move_to(x, header_y - elapsed_h as f64 / 2.0);
         pangocairo::functions::show_layout(&cr, &elapsed_layout);
 
         let status_layout = pangocairo::functions::create_layout(&cr);
@@ -513,7 +556,7 @@ fn render_overlay(width: u32, height: u32, state: &OverlayState) -> anyhow::Resu
         let (_, status_h) = status_layout.pixel_size();
         cr.set_source_rgba(LABEL_R, LABEL_G, LABEL_B, 1.0);
         cr.move_to(
-            34.0 + elapsed_w as f64 + 12.0,
+            x + elapsed_w as f64 + 12.0,
             header_y - status_h as f64 / 2.0,
         );
         pangocairo::functions::show_layout(&cr, &status_layout);
@@ -574,6 +617,121 @@ fn render_overlay(width: u32, height: u32, state: &OverlayState) -> anyhow::Resu
         cr.move_to(16.0, y_offset);
         pangocairo::functions::show_layout(&cr, &layout);
         cr.restore()?;
+    }
+
+    surface.flush();
+    let data = surface.data()?.to_vec();
+    Ok(data)
+}
+
+fn draw_spinner(cr: &cairo::Context, cx: f64, cy: f64, radius: f64, elapsed: Duration) {
+    let angle = elapsed.as_secs_f64() * 5.2;
+    let arc_len = std::f64::consts::FRAC_PI_2 * 1.15;
+
+    cr.set_line_width(2.4);
+    cr.set_line_cap(cairo::LineCap::Round);
+
+    // Subtle track ring.
+    cr.set_source_rgba(RULE_R, RULE_G, RULE_B, 1.0);
+    cr.arc(cx, cy, radius, 0.0, std::f64::consts::TAU);
+    let _ = cr.stroke();
+
+    // Rotating accent arc.
+    cr.set_source_rgba(LIVE_R, LIVE_G, LIVE_B, 1.0);
+    cr.arc(cx, cy, radius, angle, angle + arc_len);
+    let _ = cr.stroke();
+}
+
+fn draw_level_bars(cr: &cairo::Context, x: f64, cy: f64, level: f32, elapsed: Duration) {
+    let lvl = level.clamp(0.0, 1.0) as f64;
+    let t = elapsed.as_secs_f64();
+    let weights = [
+        (0.35 + lvl * 0.65) * (0.75 + 0.25 * (t * 7.0).sin().abs()),
+        (0.50 + lvl * 0.50) * (0.80 + 0.20 * (t * 9.3 + 1.1).sin().abs()),
+        (0.35 + lvl * 0.65) * (0.75 + 0.25 * (t * 6.4 + 2.3).sin().abs()),
+    ];
+    for (i, w_factor) in weights.iter().enumerate() {
+        let bh = (4.0 + w_factor * 12.0).clamp(4.0, 16.0);
+        let bx = x + (i as f64) * 5.0;
+        let by = cy - bh / 2.0;
+        cr.set_source_rgba(LIVE_R, LIVE_G, LIVE_B, 0.72 + 0.28 * w_factor);
+        rounded_rect(cr, bx, by, 2.5, bh, 1.25);
+        let _ = cr.fill();
+    }
+}
+
+fn render_compact_overlay(
+    width: u32,
+    height: u32,
+    state: &OverlayState,
+) -> anyhow::Result<Vec<u8>> {
+    let mut surface =
+        cairo::ImageSurface::create(cairo::Format::ARgb32, width as i32, height as i32)?;
+    {
+        let cr = cairo::Context::new(&surface)?;
+        let w = width as f64;
+        let h = height as f64;
+        let cy = h / 2.0;
+
+        // Clear transparent.
+        cr.set_operator(cairo::Operator::Clear);
+        cr.paint()?;
+        cr.set_operator(cairo::Operator::Over);
+
+        // Pill background.
+        let radius = (h - 1.0) / 2.0;
+        rounded_rect(&cr, 0.5, 0.5, w - 1.0, h - 1.0, radius);
+        cr.set_source_rgba(BG_R, BG_G, BG_B, 0.96);
+        cr.fill_preserve()?;
+        cr.set_source_rgba(RULE_R, RULE_G, RULE_B, 1.0);
+        cr.set_line_width(1.0);
+        cr.stroke()?;
+
+        let elapsed_dur = state.started_at.elapsed();
+        let mut x = 22.0;
+
+        // Rotating spinner.
+        draw_spinner(&cr, x, cy, 7.0, elapsed_dur);
+        x += 18.0;
+
+        // Three subtle mic-level bars while listening so the user can see live mic activity.
+        if state.phase == OverlayPhase::Listening {
+            draw_level_bars(&cr, x, cy, state.level, elapsed_dur);
+            x += 22.0;
+        }
+
+        // Elapsed timer.
+        let mono_font = pango::FontDescription::from_string("monospace 10");
+        let elapsed = state.elapsed_text(Instant::now());
+        let elapsed_layout = pangocairo::functions::create_layout(&cr);
+        elapsed_layout.set_font_description(Some(&mono_font));
+        elapsed_layout.set_text(&elapsed);
+        let (elapsed_w, elapsed_h) = elapsed_layout.pixel_size();
+        cr.set_source_rgba(FG_R, FG_G, FG_B, 1.0);
+        cr.move_to(x, cy - elapsed_h as f64 / 2.0);
+        pangocairo::functions::show_layout(&cr, &elapsed_layout);
+        x += elapsed_w as f64 + 12.0;
+
+        // Status label.
+        let status_layout = pangocairo::functions::create_layout(&cr);
+        status_layout.set_font_description(Some(&mono_font));
+        status_layout.set_text(&state.status_text());
+        let (_, status_h) = status_layout.pixel_size();
+        cr.set_source_rgba(LABEL_R, LABEL_G, LABEL_B, 1.0);
+        cr.move_to(x, cy - status_h as f64 / 2.0);
+        pangocairo::functions::show_layout(&cr, &status_layout);
+
+        // Right-aligned "esc cancels" hint while recording.
+        if state.phase == OverlayPhase::Listening {
+            let esc_font = pango::FontDescription::from_string("monospace 9");
+            let esc_layout = pangocairo::functions::create_layout(&cr);
+            esc_layout.set_font_description(Some(&esc_font));
+            esc_layout.set_text("esc cancels");
+            let (esc_w, esc_h) = esc_layout.pixel_size();
+            cr.set_source_rgba(LABEL_R, LABEL_G, LABEL_B, 0.78);
+            cr.move_to(w - 18.0 - esc_w as f64, cy - esc_h as f64 / 2.0);
+            pangocairo::functions::show_layout(&cr, &esc_layout);
+        }
     }
 
     surface.flush();

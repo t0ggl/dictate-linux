@@ -37,6 +37,8 @@ pub struct StatusSnapshot {
     pub live_ready: bool,
     pub final_ready: bool,
     pub final_model: String,
+    #[serde(default)]
+    pub ime_available: bool,
     pub last_transcript: String,
     pub vocab_entries: usize,
 }
@@ -100,6 +102,8 @@ pub struct DictateController {
     history: HistoryStore,
     vocab: Arc<RwLock<Vocabulary>>,
     vocab_path: Option<std::path::PathBuf>,
+    config_path: Arc<RwLock<Option<std::path::PathBuf>>>,
+    early_words_flag: Arc<RwLock<Option<Arc<std::sync::atomic::AtomicBool>>>>,
     hotkey: Arc<RwLock<Option<Arc<dyn HotkeyBackend>>>>,
     ensure_loaded: Option<Arc<dyn Fn() -> futures_like::BoxFuture + Send + Sync>>,
 }
@@ -137,9 +141,23 @@ impl DictateController {
             history: deps.history,
             vocab: deps.vocab,
             vocab_path: deps.vocab_path,
+            config_path: Arc::new(RwLock::new(None)),
+            early_words_flag: Arc::new(RwLock::new(None)),
             hotkey: Arc::new(RwLock::new(deps.hotkey)),
             ensure_loaded: deps.on_ensure_loaded,
         }
+    }
+
+    pub fn set_config_path(&self, path: Option<std::path::PathBuf>) {
+        *self.config_path.write().unwrap() = path;
+    }
+
+    pub fn set_early_words_flag(&self, flag: Arc<std::sync::atomic::AtomicBool>) {
+        *self.early_words_flag.write().unwrap() = Some(flag);
+    }
+
+    pub fn config_snapshot(&self) -> Config {
+        self.config.read().unwrap().clone()
     }
 
     pub fn set_hotkey_backend(&self, hotkey: Option<Arc<dyn HotkeyBackend>>) {
@@ -176,6 +194,7 @@ impl DictateController {
             live_ready: self.live.is_ready().await,
             final_ready: self.final_asr.is_ready().await,
             final_model: self.final_asr.engine_id().to_owned(),
+            ime_available: self.injector.ime_available(),
             last_transcript,
             vocab_entries,
         }
@@ -298,6 +317,7 @@ impl DictateController {
             st.overlay_state = OverlayState {
                 phase: OverlayPhase::Listening,
                 locked,
+                compact: !cfg.live_transcription,
                 finalized: String::new(),
                 volatile: String::new(),
                 level: 0.0,
@@ -338,13 +358,16 @@ impl DictateController {
 
         let inner_for_level = self.inner.clone();
         let overlay_for_level = self.overlay.clone();
+        let overlay_enabled = cfg.overlay_enabled;
         let on_level: LevelCallback = Arc::new(move |level| {
             if let Ok(mut st) = inner_for_level.try_lock()
                 && matches!(st.rec, RecState::Recording { .. })
                 && st.recording_id == rec_id
             {
                 st.overlay_state.level = level;
-                overlay_for_level.update(st.overlay_state.clone());
+                if overlay_enabled {
+                    overlay_for_level.update(st.overlay_state.clone());
+                }
             }
         });
 
@@ -356,7 +379,7 @@ impl DictateController {
             return Err(msg);
         }
 
-        {
+        if cfg.overlay_enabled {
             let st = self.inner.lock().await;
             if st.recording_id == rec_id && matches!(st.rec, RecState::Recording { .. }) {
                 self.overlay.show(st.overlay_state.clone());
@@ -391,7 +414,9 @@ impl DictateController {
             }
             st.rec = RecState::Recording { locked: true };
             st.overlay_state.locked = true;
-            self.overlay.update(st.overlay_state.clone());
+            if cfg.overlay_enabled {
+                self.overlay.update(st.overlay_state.clone());
+            }
             let limit = st
                 .hands_free_limit_override
                 .unwrap_or_else(|| Duration::from_secs(cfg.hands_free_limit_minutes * 60));
@@ -432,7 +457,9 @@ impl DictateController {
             st.phase_message = "Polishing…".into();
             st.last_activity = Instant::now();
             st.overlay_state.phase = OverlayPhase::Polishing;
-            self.overlay.update(st.overlay_state.clone());
+            if self.config.read().unwrap().overlay_enabled {
+                self.overlay.update(st.overlay_state.clone());
+            }
             st.hands_free_timer.take()
         };
         if let Some(t) = timer {
@@ -586,6 +613,41 @@ impl DictateController {
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    /// Reloads `config.toml` from disk and applies live-reloadable settings.
+    ///
+    /// Returns `Ok(true)` if any changed setting requires a daemon restart
+    /// (models, hotkey listener, backend/device selection, socket/overlay setup).
+    pub fn reload_config(&self) -> Result<bool, String> {
+        let Some(path) = self.config_path.read().unwrap().clone() else {
+            return Ok(false);
+        };
+        let next = Config::load_from(&path).map_err(|e| e.to_string())?;
+        let restart_required = {
+            let mut cur = self.config.write().unwrap();
+            let needs_restart = cur.final_model != next.final_model
+                || cur.live_model != next.live_model
+                || cur.live_transcription != next.live_transcription
+                || cur.ort_threads != next.ort_threads
+                || cur.models_dir != next.models_dir
+                || cur.socket_path != next.socket_path
+                || cur.evdev_enabled != next.evdev_enabled
+                || cur.talk_key != next.talk_key
+                || cur.paste_last_shortcut != next.paste_last_shortcut
+                || cur.input_device != next.input_device
+                || cur.audio_timeout_ms != next.audio_timeout_ms
+                || cur.duck_mode != next.duck_mode
+                || cur.overlay_enabled != next.overlay_enabled
+                || cur.terminal_classes != next.terminal_classes
+                || cur.clipboard_restore_delay_ms != next.clipboard_restore_delay_ms;
+            *cur = next.clone();
+            needs_restart
+        };
+        if let Some(flag) = self.early_words_flag.read().unwrap().as_ref() {
+            flag.store(next.early_words, std::sync::atomic::Ordering::Release);
+        }
+        Ok(restart_required)
     }
 
     /// Reloads `vocabulary.txt` from disk.

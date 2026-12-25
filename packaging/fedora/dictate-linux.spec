@@ -3,7 +3,7 @@
 %undefine _lto_cflags
 
 Name:           dictate-linux
-Version:        0.1.0
+Version:        1.0.0
 Release:        1%{?dist}
 Summary:        Local, real-time push-to-talk dictation for Linux Wayland
 License:        MIT
@@ -19,6 +19,8 @@ BuildRequires:  pkgconf-pkg-config
 BuildRequires:  cairo-devel
 BuildRequires:  cairo-gobject-devel
 BuildRequires:  glib2-devel
+BuildRequires:  gtk4-devel
+BuildRequires:  libadwaita-devel
 BuildRequires:  libevdev-devel
 BuildRequires:  openssl-devel
 BuildRequires:  pango-devel
@@ -35,6 +37,8 @@ Requires:       pulseaudio-utils
 Requires:       wireplumber
 Requires:       wl-clipboard
 
+Suggests:       gtk4
+Suggests:       libadwaita
 Suggests:       sound-theme-freedesktop
 Suggests:       wtype
 
@@ -58,6 +62,8 @@ cargo test --locked
 
 %install
 install -Dm755 target/release/dictate %{buildroot}%{_bindir}/dictate
+install -Dm755 target/release/dictate-settings %{buildroot}%{_bindir}/dictate-settings
+install -Dm644 packaging/dictate-settings.desktop %{buildroot}%{_datadir}/applications/dictate-settings.desktop
 
 # Install the systemd user unit pointing at /usr/bin/dictate.
 install -Dm644 systemd/dictate.service %{buildroot}%{_userunitdir}/dictate.service
@@ -95,6 +101,8 @@ fi
 %{_docdir}/%{name}/README.md
 %{_docdir}/%{name}/config.example.toml
 %{_bindir}/dictate
+%{_bindir}/dictate-settings
+%{_datadir}/applications/dictate-settings.desktop
 %{_userunitdir}/dictate.service
 
 %changelog

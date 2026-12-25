@@ -369,9 +369,10 @@ async fn mic_failure_recovers_to_failed_status_and_allows_retry() {
 }
 
 #[tokio::test]
-async fn disabling_overlay_with_final_pass_skips_live_model() {
+async fn disabling_live_transcription_keeps_compact_overlay_and_skips_live_model() {
     let mut cfg = Config::default();
-    cfg.overlay_enabled = false;
+    cfg.overlay_enabled = true;
+    cfg.live_transcription = false;
     cfg.final_pass = true;
     let h = build_harness(cfg);
 

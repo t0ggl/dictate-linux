@@ -3,7 +3,7 @@
 # All values shown below are the defaults.
 
 # Seconds of inactivity before unloading models or exiting (0 = stay warm forever).
-idle_timeout = 0
+idle_timeout = 600
 # What to do when idle_timeout triggers: "unload" | "exit".
 idle_action = "unload"
 
@@ -45,7 +45,13 @@ audio_timeout_ms = 3000
 live_model = "nemotron-560ms"
 # "cohere-transcribe-nano" (default, 14 languages, auto-detect) | "parakeet-v3" (25 languages) | "parakeet-v2" (English)
 final_model = "cohere-transcribe-nano"
+# Live Preview: stream partial text as you speak using the fast streaming model.
+# When false (with overlay_enabled = true), the overlay shows a compact animated
+# spinner pill instead of live text. live_transcription and final_pass cannot both be false.
+live_transcription = true
+# Accurate Transcription: re-transcribe the full recording with the higher-accuracy model on stop.
 final_pass = true
+# Show words from the accurate model during the first ~2.5 s while streaming.
 early_words = true
 # ONNX Runtime intra-op threads (0 = runtime default).
 ort_threads = 0
@@ -55,12 +61,11 @@ ort_threads = 0
 # socket_path = "/run/user/1000/dictate.sock"
 
 # History & WAV retention (days). 0 = delete all / do not save audio, -1 = keep forever.
-audio_retention_days = 30
+audio_retention_days = 7
 
 # Overlay (zwlr_layer_shell_v1)
-# Setting overlay_enabled = false with final_pass = true skips the live model
-# entirely and only runs the final model on stop. overlay_enabled and final_pass
-# cannot both be false.
+# Independent of live_transcription: keeps a compact spinner pill visible when
+# live_transcription = false so you know recording is active.
 overlay_enabled = true
 
 # Extra window classes treated as terminals for Ctrl+Shift+V paste (optional).

@@ -13,6 +13,7 @@ pub enum OverlayPhase {
 pub struct OverlayState {
     pub phase: OverlayPhase,
     pub locked: bool,
+    pub compact: bool,
     pub finalized: String,
     pub volatile: String,
     pub level: f32,
@@ -25,6 +26,7 @@ impl Default for OverlayState {
         Self {
             phase: OverlayPhase::Listening,
             locked: false,
+            compact: false,
             finalized: String::new(),
             volatile: String::new(),
             level: 0.0,
@@ -37,7 +39,10 @@ impl Default for OverlayState {
 impl OverlayState {
     pub fn status_text(&self) -> String {
         match self.phase {
+            OverlayPhase::Polishing if self.compact => "transcribing…".to_owned(),
             OverlayPhase::Polishing => "polishing…".to_owned(),
+            OverlayPhase::Listening if self.compact && self.locked => "hands-free".to_owned(),
+            OverlayPhase::Listening if self.compact => "recording…".to_owned(),
             OverlayPhase::Listening if self.locked => {
                 format!("hands-free · tap {} to finish", self.talk_key)
             }

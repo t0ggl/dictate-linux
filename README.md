@@ -57,9 +57,15 @@ Run `dictate status` to check whether the daemon is ready, or `dictate quit` to 
 ```sh
 cargo build --release
 install -Dm755 target/release/dictate ~/.local/bin/dictate
+install -Dm755 target/release/dictate-settings ~/.local/bin/dictate-settings
+install -Dm644 packaging/dictate-settings.desktop ~/.local/share/applications/dictate-settings.desktop
 ```
 
-Make sure `~/.local/bin` is on your `PATH`.
+Make sure `~/.local/bin` is on your `PATH`. For a headless build without the GTK4 / libadwaita settings app, pass `--no-default-features`.
+
+### Settings GUI (`dictate-settings`)
+
+A lightweight GTK4 / libadwaita desktop settings app is built by default alongside `dictate` (disable with `--no-default-features`). It provides tabs to edit `~/.config/dictate/config.toml`, manage `vocabulary.txt` with one-click `reload-vocab`, browse/copy/delete `history.jsonl` transcripts, and monitor live daemon status (model readiness, load state, and Wayland IME availability). Distro packages include `dictate-settings` and its `.desktop` entry while keeping `gtk4` and `libadwaita` as optional runtime dependencies.
 
 ### Distro packages
 

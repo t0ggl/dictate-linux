@@ -19,13 +19,17 @@ pub enum IpcRequest {
     Cancel,
     PasteLast,
     Status,
+    ReloadConfig,
     ReloadVocab,
     Quit,
 }
 
 impl IpcRequest {
     pub fn should_auto_spawn(&self) -> bool {
-        !matches!(self, IpcRequest::Status | IpcRequest::Quit)
+        !matches!(
+            self,
+            IpcRequest::Status | IpcRequest::ReloadConfig | IpcRequest::Quit
+        )
     }
 }
 
@@ -190,6 +194,13 @@ async fn dispatch_request(
             let status = controller.status().await;
             IpcResponse::ok_status(&status)
         }
+        IpcRequest::ReloadConfig => match controller.reload_config() {
+            Ok(false) => IpcResponse::ok_msg("applied settings"),
+            Ok(true) => IpcResponse::ok_msg(
+                "applied live settings; restart daemon for model/hotkey/backend changes",
+            ),
+            Err(e) => IpcResponse::err(e),
+        },
         IpcRequest::ReloadVocab => match controller.reload_vocab() {
             Ok(count) => IpcResponse::ok_msg(format!("reloaded {count} vocabulary entries")),
             Err(e) => IpcResponse::err(e),
@@ -213,6 +224,32 @@ pub async fn send_request(socket_path: &Path, req: &IpcRequest) -> anyhow::Resul
     let mut reader = BufReader::new(read_half);
     let mut line = String::new();
     let n = tokio::time::timeout(Duration::from_secs(30), reader.read_line(&mut line)).await??;
+    if n == 0 {
+        return Err(anyhow::anyhow!("daemon closed socket without replying"));
+    }
+    let resp: IpcResponse = serde_json::from_str(line.trim())?;
+    Ok(resp)
+}
+
+/// Sends a single request synchronously over the Unix socket (used by the settings GUI).
+#[cfg(unix)]
+pub fn send_request_blocking(socket_path: &Path, req: &IpcRequest) -> anyhow::Result<IpcResponse> {
+    use std::io::{BufRead, Write};
+    use std::os::unix::net::UnixStream as StdUnixStream;
+
+    let mut stream = StdUnixStream::connect(socket_path)?;
+    let timeout = Some(Duration::from_secs(5));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+
+    let mut payload = serde_json::to_vec(req)?;
+    payload.push(b'\n');
+    stream.write_all(&payload)?;
+    stream.flush()?;
+
+    let mut reader = std::io::BufReader::new(stream);
+    let mut line = String::new();
+    let n = reader.read_line(&mut line)?;
     if n == 0 {
         return Err(anyhow::anyhow!("daemon closed socket without replying"));
     }

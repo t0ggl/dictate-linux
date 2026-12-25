@@ -229,7 +229,12 @@ jobs:
           WORK="$(mktemp -d)"
           cp -a "${GITHUB_WORKSPACE}/." "${WORK}/"
           chown -R builder:builder "${WORK}"
-          su - builder -c "cd '${WORK}/packaging/arch' && makepkg --printsrcinfo > /dev/null && makepkg --noconfirm"
+          SYNC_ARGS=""
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            SYNC_ARGS="--verify-source"
+          fi
+          su - builder -c "'${WORK}/packaging/arch/check-aur-sync.sh' ${SYNC_ARGS}"
+          su - builder -c "cd '${WORK}/packaging/arch' && makepkg --noconfirm"
           mkdir -p dist
           find "${WORK}/packaging/arch" -maxdepth 1 -type f -name '*.pkg.tar.*' -exec cp {} dist/ \;
 

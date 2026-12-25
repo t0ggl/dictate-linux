@@ -140,15 +140,18 @@ jobs:
           set -euo pipefail
           CARGO_VER="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' Cargo.toml)"
           ARCH_VER="$(awk -F'=' '/^pkgver=/ { print $2; exit }' packaging/arch/PKGBUILD)"
+          AUR_VER="$(awk -F'=' '/^pkgver=/ { print $2; exit }' packaging/arch/aur/PKGBUILD)"
           RPM_VER="$(awk '/^Version:/ { print $2; exit }' packaging/fedora/dictate-linux.spec)"
-          echo "Cargo.toml: ${CARGO_VER}"
-          echo "PKGBUILD:   ${ARCH_VER}"
-          echo "RPM spec:   ${RPM_VER}"
+          echo "Cargo.toml:   ${CARGO_VER}"
+          echo "PKGBUILD:     ${ARCH_VER}"
+          echo "AUR PKGBUILD: ${AUR_VER}"
+          echo "RPM spec:     ${RPM_VER}"
           test "${CARGO_VER}" = "${ARCH_VER}"
+          test "${CARGO_VER}" = "${AUR_VER}"
           test "${CARGO_VER}" = "${RPM_VER}"
 
       - name: Syntax-check packaging scripts
-        run: bash -n packaging/debian/build-deb.sh packaging/fedora/build-rpm.sh
+        run: bash -n packaging/debian/build-deb.sh packaging/fedora/build-rpm.sh packaging/arch/check-aur-sync.sh
 
       - name: Verify systemd unit syntax
         run: |
@@ -166,15 +169,14 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - name: Validate PKGBUILD with makepkg --printsrcinfo
+      - name: Validate PKGBUILDs and AUR sync
         run: |
           set -euo pipefail
           useradd -m builder
           WORK="$(mktemp -d)"
           cp -a "${GITHUB_WORKSPACE}/." "${WORK}/"
           chown -R builder:builder "${WORK}"
-          su - builder -c "cd '${WORK}/packaging/arch' && makepkg --printsrcinfo" | tee /tmp/SRCINFO
-          test -s /tmp/SRCINFO
+          su - builder -c "'${WORK}/packaging/arch/check-aur-sync.sh'"
 
   validate-fedora-spec:
     name: Validate Fedora RPM spec

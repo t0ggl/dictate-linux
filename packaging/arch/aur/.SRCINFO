@@ -27,6 +27,6 @@ pkgbase = dictate-linux
 	optdepends = wtype: fallback for paste shortcuts if compositor lacks virtual-keyboard support
 	options = !lto
 	source = dictate-linux-1.1.0.tar.gz::https://github.com/t0ggl/dictate-linux/archive/refs/tags/v1.1.0.tar.gz
-	sha256sums = 639390d6db98fae3fb3fbd794bb5a9f6b58fd167750484c33223b88e4a9a6d7b
+	sha256sums = 7b80fc7db44be2dab98bbf045d3c87bcdecced19ee89281e2522de96474059f1
 
 pkgname = dictate-linux

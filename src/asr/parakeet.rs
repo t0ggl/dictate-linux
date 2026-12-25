@@ -10,13 +10,37 @@ use tracing::{debug, error, info, warn};
 use crate::asr::{AsrError, FinalAsrEngine, LiveAsrEngine, TranscriptCallback};
 use crate::config::SAMPLE_RATE;
 
+/// Computes the default ONNX Runtime intra-op thread count from available cores:
+/// `cores / 2`, clamped to `1..=4`.
+pub fn default_ort_threads_for(cores: usize) -> usize {
+    (cores / 2).clamp(1, 4)
+}
+
+/// Resolves the effective ONNX Runtime intra-op thread count.
+/// Uses the configured value when `> 0`; otherwise uses `cores / 2` clamped to `1..=4`.
+pub fn resolve_ort_threads(configured: usize) -> usize {
+    if configured > 0 {
+        configured
+    } else {
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        default_ort_threads_for(cores)
+    }
+}
+
 /// Builds a shared ONNX Runtime environment once per process (required by `parakeet-rs`).
 pub fn init_ort_config(intra_threads: usize) -> anyhow::Result<ExecutionConfig> {
+    let threads = resolve_ort_threads(intra_threads);
     let env = parakeet_rs::ort::init().build()?;
-    let mut cfg = ExecutionConfig::new().with_environment(env);
-    if intra_threads > 0 {
-        cfg = cfg.with_intra_threads(intra_threads);
-    }
+    let cfg = ExecutionConfig::new()
+        .with_environment(env)
+        .with_intra_threads(threads);
+    info!(
+        intra_threads = threads,
+        configured = intra_threads,
+        "initialized ONNX Runtime execution config"
+    );
     Ok(cfg)
 }
 
@@ -306,5 +330,32 @@ impl FinalAsrEngine for ParakeetFinalEngine {
     async fn unload(&self) {
         *self.model.lock().unwrap() = None;
         info!(model = %self.engine_id, "Parakeet TDT model unloaded");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_ort_threads_for, resolve_ort_threads};
+
+    #[test]
+    fn default_ort_threads_scales_half_cores_clamped_to_one_through_four() {
+        assert_eq!(default_ort_threads_for(0), 1);
+        assert_eq!(default_ort_threads_for(1), 1);
+        assert_eq!(default_ort_threads_for(2), 1);
+        assert_eq!(default_ort_threads_for(3), 1);
+        assert_eq!(default_ort_threads_for(4), 2);
+        assert_eq!(default_ort_threads_for(6), 3);
+        assert_eq!(default_ort_threads_for(8), 4);
+        assert_eq!(default_ort_threads_for(12), 4);
+        assert_eq!(default_ort_threads_for(16), 4);
+        assert_eq!(default_ort_threads_for(64), 4);
+    }
+
+    #[test]
+    fn resolve_ort_threads_respects_explicit_value_and_clamps_auto() {
+        assert_eq!(resolve_ort_threads(6), 6);
+        assert_eq!(resolve_ort_threads(1), 1);
+        let auto = resolve_ort_threads(0);
+        assert!((1..=4).contains(&auto));
     }
 }

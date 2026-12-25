@@ -260,7 +260,7 @@ pub struct Config {
     pub overlay_enabled: bool,
     /// Additional window classes treated as terminals for `Ctrl+Shift+V` paste.
     pub terminal_classes: Vec<String>,
-    /// ONNX Runtime intra-op CPU thread count (`0` = default).
+    /// ONNX Runtime intra-op CPU thread count (`0` = auto: `cores / 2`, clamped to `1..=4`).
     pub ort_threads: usize,
 }
 

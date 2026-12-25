@@ -53,7 +53,7 @@ live_transcription = true
 final_pass = true
 # Show words from the accurate model during the first ~2.5 s while streaming.
 early_words = true
-# ONNX Runtime intra-op threads (0 = runtime default).
+# ONNX Runtime intra-op threads (0 = auto: cores / 2, clamped to 1..=4).
 ort_threads = 0
 # Optional custom model cache path:
 # models_dir = "/home/user/.local/share/dictate/models"

@@ -37,6 +37,8 @@ enum Commands {
     PasteLast,
     /// Print daemon status.
     Status,
+    /// Reload ~/.config/dictate/config.toml in the running daemon.
+    ReloadConfig,
     /// Reload ~/.config/dictate/vocabulary.txt in the running daemon.
     ReloadVocab,
     /// Stop the running daemon cleanly.
@@ -88,6 +90,7 @@ async fn main() -> anyhow::Result<()> {
                 Commands::Cancel => IpcRequest::Cancel,
                 Commands::PasteLast => IpcRequest::PasteLast,
                 Commands::Status => IpcRequest::Status,
+                Commands::ReloadConfig => IpcRequest::ReloadConfig,
                 Commands::ReloadVocab => IpcRequest::ReloadVocab,
                 Commands::Quit => IpcRequest::Quit,
                 Commands::Daemon | Commands::DownloadModels | Commands::ExampleConfig => {

@@ -111,11 +111,12 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
     };
 
     let peek_bridge: Arc<dyn LiveAsrEngine> = Arc::new(PeekLiveEngine::new(final_asr.clone()));
-    let early_words = config.early_words;
+    let early_words_flag = Arc::new(std::sync::atomic::AtomicBool::new(config.early_words));
+    let early_words_reader = early_words_flag.clone();
     let live_asr: Arc<dyn LiveAsrEngine> = Arc::new(BridgedLiveEngine::new(
         nemotron.clone(),
         peek_bridge,
-        Arc::new(move || early_words),
+        Arc::new(move || early_words_reader.load(std::sync::atomic::Ordering::Acquire)),
     ));
 
     let use_live = config.use_live_model();
@@ -147,6 +148,8 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
         hotkey: None,
         on_ensure_loaded: Some(on_ensure_loaded),
     });
+    controller.set_config_path(Some(paths.config_file.clone()));
+    controller.set_early_words_flag(early_words_flag);
 
     let (hk_tx, mut hk_rx) = mpsc::unbounded_channel::<HotkeyEvent>();
     if config.evdev_enabled {
@@ -265,10 +268,8 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
         }
     });
 
-    // Optional idle timeout watcher.
-    if config.idle_timeout > 0 {
-        let idle_limit = Duration::from_secs(config.idle_timeout);
-        let idle_action = config.idle_action;
+    // Optional idle timeout watcher (reads idle_timeout / idle_action dynamically for live reloads).
+    {
         let ctrl_idle = controller.clone();
         let stop_idle = shutdown.clone();
         tokio::spawn(async move {
@@ -277,12 +278,18 @@ pub async fn run_daemon(paths: AppPaths, config: Config) -> anyhow::Result<()> {
                 tokio::select! {
                     _ = stop_idle.notified() => break,
                     _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                        let cfg = ctrl_idle.config_snapshot();
+                        if cfg.idle_timeout == 0 {
+                            unloaded = false;
+                            continue;
+                        }
                         if !ctrl_idle.is_idle().await {
                             unloaded = false;
                             continue;
                         }
+                        let idle_limit = Duration::from_secs(cfg.idle_timeout);
                         if ctrl_idle.last_activity().await.elapsed() >= idle_limit {
-                            match idle_action {
+                            match cfg.idle_action {
                                 IdleAction::Unload => {
                                     if !unloaded {
                                         info!(timeout_s = idle_limit.as_secs(), "idle timeout reached; unloading models");

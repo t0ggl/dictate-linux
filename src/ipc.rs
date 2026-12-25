@@ -19,13 +19,17 @@ pub enum IpcRequest {
     Cancel,
     PasteLast,
     Status,
+    ReloadConfig,
     ReloadVocab,
     Quit,
 }
 
 impl IpcRequest {
     pub fn should_auto_spawn(&self) -> bool {
-        !matches!(self, IpcRequest::Status | IpcRequest::Quit)
+        !matches!(
+            self,
+            IpcRequest::Status | IpcRequest::ReloadConfig | IpcRequest::Quit
+        )
     }
 }
 
@@ -190,6 +194,13 @@ async fn dispatch_request(
             let status = controller.status().await;
             IpcResponse::ok_status(&status)
         }
+        IpcRequest::ReloadConfig => match controller.reload_config() {
+            Ok(false) => IpcResponse::ok_msg("applied settings"),
+            Ok(true) => IpcResponse::ok_msg(
+                "applied live settings; restart daemon for model/hotkey/backend changes",
+            ),
+            Err(e) => IpcResponse::err(e),
+        },
         IpcRequest::ReloadVocab => match controller.reload_vocab() {
             Ok(count) => IpcResponse::ok_msg(format!("reloaded {count} vocabulary entries")),
             Err(e) => IpcResponse::err(e),

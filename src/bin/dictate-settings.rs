@@ -404,7 +404,7 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
     // Group: Actions
     let actions_group = adw::PreferencesGroup::builder()
         .description(format!(
-            "Saved to {}. Restart the dictate daemon to apply config changes.",
+            "Saved to {}. Live settings apply immediately; model, hotkey, and backend changes require restarting the daemon.",
             ctx.paths.config_file.display()
         ))
         .build();
@@ -418,7 +418,10 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
 
     let reset_btn = gtk::Button::with_label("Defaults");
     let reload_btn = gtk::Button::with_label("Reload");
-    let save_btn = gtk::Button::with_label("Save Settings");
+    reload_btn.set_tooltip_text(Some(
+        "Read config.toml from disk (discards unsaved changes)",
+    ));
+    let save_btn = gtk::Button::with_label("Save & Apply");
     save_btn.add_css_class("suggested-action");
 
     buttons_box.append(&reset_btn);
@@ -479,8 +482,22 @@ fn build_settings_page(ctx: &AppContext) -> gtk::Widget {
             widgets.write_into(&mut next);
             match next.save_to(&ctx.paths.config_file) {
                 Ok(()) => {
+                    let socket = next.effective_socket_path(&ctx.paths);
                     *ctx.config.borrow_mut() = next;
-                    ctx.toast("Saved config.toml — restart daemon to apply");
+                    let ctx = ctx.clone();
+                    send_ipc_async(socket, IpcRequest::ReloadConfig, move |res| match res {
+                        Ok(resp) if resp.ok => {
+                            let msg = resp.message.as_deref().unwrap_or("applied settings");
+                            ctx.toast(&format!("Saved & {msg}"));
+                        }
+                        Ok(resp) => {
+                            let msg = resp.message.as_deref().unwrap_or("unknown error");
+                            ctx.toast(&format!("Saved, but apply failed: {msg}"));
+                        }
+                        Err(_) => {
+                            ctx.toast("Saved config.toml (daemon not running)");
+                        }
+                    });
                 }
                 Err(err) => ctx.toast(&format!("Save failed: {err}")),
             }

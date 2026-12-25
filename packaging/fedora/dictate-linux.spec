@@ -3,7 +3,7 @@
 %undefine _lto_cflags
 
 Name:           dictate-linux
-Version:        1.1.2
+Version:        1.1.3
 Release:        1%{?dist}
 Summary:        Local, real-time push-to-talk dictation for Linux Wayland
 License:        MIT

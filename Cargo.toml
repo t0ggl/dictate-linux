@@ -1,6 +1,6 @@
 [package]
 name = "dictate-linux"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Local, real-time push-to-talk dictation for Linux Wayland"
 license = "MIT"

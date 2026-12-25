@@ -753,6 +753,7 @@ impl DictateController {
         }
         self.live.unload().await;
         self.final_asr.unload().await;
+        release_heap_memory();
         let mut st = self.inner.lock().await;
         st.unloading_models = false;
         if matches!(st.rec, RecState::Idle) {
@@ -769,5 +770,14 @@ impl DictateController {
         }
         self.ducker.restore(true).await;
         self.overlay.hide();
+    }
+}
+
+/// Ask glibc to return freed arena pages to the OS after dropping large ASR models.
+fn release_heap_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let trimmed = unsafe { libc::malloc_trim(0) };
+        info!(trimmed, "called malloc_trim(0) after unloading models");
     }
 }

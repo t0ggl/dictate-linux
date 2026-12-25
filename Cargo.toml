@@ -9,6 +9,15 @@ license = "MIT"
 name = "dictate"
 path = "src/main.rs"
 
+[[bin]]
+name = "dictate-settings"
+path = "src/bin/dictate-settings.rs"
+required-features = ["gui"]
+
+[features]
+default = ["gui"]
+gui = ["dep:gtk4", "dep:libadwaita"]
+
 [dependencies]
 anyhow = "1"
 async-trait = "0.1"
@@ -16,7 +25,9 @@ cairo-rs = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 evdev = "0.13"
+gtk4 = { version = "0.11", optional = true }
 hound = "3.5"
+libadwaita = { version = "0.9", optional = true, features = ["v1_4"] }
 libc = "0.2"
 pango = "0.22"
 pangocairo = "0.22"

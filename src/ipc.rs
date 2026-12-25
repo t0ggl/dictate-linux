@@ -220,6 +220,32 @@ pub async fn send_request(socket_path: &Path, req: &IpcRequest) -> anyhow::Resul
     Ok(resp)
 }
 
+/// Sends a single request synchronously over the Unix socket (used by the settings GUI).
+#[cfg(unix)]
+pub fn send_request_blocking(socket_path: &Path, req: &IpcRequest) -> anyhow::Result<IpcResponse> {
+    use std::io::{BufRead, Write};
+    use std::os::unix::net::UnixStream as StdUnixStream;
+
+    let mut stream = StdUnixStream::connect(socket_path)?;
+    let timeout = Some(Duration::from_secs(5));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+
+    let mut payload = serde_json::to_vec(req)?;
+    payload.push(b'\n');
+    stream.write_all(&payload)?;
+    stream.flush()?;
+
+    let mut reader = std::io::BufReader::new(stream);
+    let mut line = String::new();
+    let n = reader.read_line(&mut line)?;
+    if n == 0 {
+        return Err(anyhow::anyhow!("daemon closed socket without replying"));
+    }
+    let resp: IpcResponse = serde_json::from_str(line.trim())?;
+    Ok(resp)
+}
+
 /// Spawns `dictate daemon` detached in the background and waits until the socket accepts connections.
 pub async fn spawn_daemon_and_wait(socket_path: &Path, timeout: Duration) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;

@@ -22,9 +22,13 @@ depends=(
 makedepends=(
   'cargo'
   'cmake'
+  'gtk4'
+  'libadwaita'
   'pkgconf'
 )
 optdepends=(
+  'gtk4: required to run the dictate-settings GUI'
+  'libadwaita: required to run the dictate-settings GUI'
   'sound-theme-freedesktop: optional audio cues on start, stop, and cancel'
   'wtype: fallback for paste shortcuts if compositor lacks virtual-keyboard support'
 )
@@ -70,6 +74,9 @@ package() {
   root="$(_repo_root)"
 
   install -Dm755 "${srcdir}/target/release/dictate" "${pkgdir}/usr/bin/dictate"
+  install -Dm755 "${srcdir}/target/release/dictate-settings" "${pkgdir}/usr/bin/dictate-settings"
+  install -Dm644 "${root}/packaging/dictate-settings.desktop" \
+    "${pkgdir}/usr/share/applications/dictate-settings.desktop"
 
   # Install the systemd user unit pointing at /usr/bin/dictate.
   install -Dm644 "${root}/systemd/dictate.service" \

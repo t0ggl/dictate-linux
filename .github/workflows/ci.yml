@@ -34,6 +34,8 @@ jobs:
             libcairo2-dev \
             libglib2.0-dev \
             libevdev-dev \
+            libgtk-4-dev \
+            libadwaita-1-dev \
             libpango1.0-dev \
             libssl-dev \
             libwayland-dev \
@@ -51,13 +53,15 @@ jobs:
       - name: Build release binary
         run: cargo build --locked --release
 
-      - name: Smoke test binary
+      - name: Smoke test binaries
         run: |
           ./target/release/dictate --help
           ./target/release/dictate example-config > /dev/null
+          test -x ./target/release/dictate-settings
+          test -f packaging/dictate-settings.desktop
 
       - name: Build Debian package (.deb)
-        run: ./packaging/debian/build-deb.sh --bin target/release/dictate
+        run: ./packaging/debian/build-deb.sh --bin target/release/dictate --gui-bin target/release/dictate-settings
 
       - name: Package generic Linux tarball
         run: |
@@ -66,6 +70,8 @@ jobs:
           STAGE="dist/dictate-linux-${VERSION}-x86_64-unknown-linux-gnu"
           mkdir -p "${STAGE}"
           install -Dm755 target/release/dictate "${STAGE}/dictate"
+          install -Dm755 target/release/dictate-settings "${STAGE}/dictate-settings"
+          install -Dm644 packaging/dictate-settings.desktop "${STAGE}/packaging/dictate-settings.desktop"
           install -Dm644 systemd/dictate.service "${STAGE}/systemd/dictate.service"
           install -Dm644 config/config.example.toml "${STAGE}/config/config.example.toml"
           install -Dm644 README.md "${STAGE}/README.md"
@@ -109,6 +115,8 @@ jobs:
             libcairo2-dev \
             libglib2.0-dev \
             libevdev-dev \
+            libgtk-4-dev \
+            libadwaita-1-dev \
             libpango1.0-dev \
             libssl-dev \
             libwayland-dev \

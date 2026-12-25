@@ -42,10 +42,19 @@ pub trait Injector: Send + Sync {
         press_return: bool,
         restore_clipboard: bool,
     ) -> Result<InjectResult, InjectError>;
+
+    /// Returns true if the compositor provides `zwp_input_method_manager_v2` for direct IME commit.
+    fn ime_available(&self) -> bool {
+        false
+    }
 }
 
 /// Input-method backend (`zwp_input_method_manager_v2` on wlroots/Hyprland/KWin).
 pub trait ImeBackend: Send + Sync {
+    /// Returns true when the compositor exposes `zwp_input_method_manager_v2` to this daemon.
+    fn is_available(&self) -> bool {
+        self.is_active()
+    }
     /// Returns true when the focused surface currently has an active text input.
     fn is_active(&self) -> bool;
     /// Commits text directly via `commit_string` + `commit`.
@@ -255,5 +264,9 @@ impl Injector for RoutingInjector {
                     .await
             }
         }
+    }
+
+    fn ime_available(&self) -> bool {
+        self.ime.is_available()
     }
 }

@@ -37,6 +37,8 @@ pub struct StatusSnapshot {
     pub live_ready: bool,
     pub final_ready: bool,
     pub final_model: String,
+    #[serde(default)]
+    pub ime_available: bool,
     pub last_transcript: String,
     pub vocab_entries: usize,
 }
@@ -176,6 +178,7 @@ impl DictateController {
             live_ready: self.live.is_ready().await,
             final_ready: self.final_asr.is_ready().await,
             final_model: self.final_asr.engine_id().to_owned(),
+            ime_available: self.injector.ime_available(),
             last_transcript,
             vocab_entries,
         }

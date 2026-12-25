@@ -15,8 +15,16 @@ pub enum ConfigError {
         #[source]
         source: std::io::Error,
     },
+    #[error("failed to write config file {path}: {source}")]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("failed to parse config TOML: {0}")]
     Parse(#[from] toml::de::Error),
+    #[error("failed to serialize config TOML: {0}")]
+    Serialize(#[from] toml::ser::Error),
     #[error("invalid configuration: {0}")]
     Validation(String),
 }
@@ -296,6 +304,31 @@ impl Config {
             source,
         })?;
         Self::parse_toml(&raw)
+    }
+
+    /// Validates and atomically writes this configuration to `path`.
+    pub fn save_to(&self, path: &Path) -> Result<(), ConfigError> {
+        self.validate()?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|source| ConfigError::Write {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+        }
+        let mut serialized = toml::to_string_pretty(self)?;
+        if !serialized.ends_with('\n') {
+            serialized.push('\n');
+        }
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, serialized).map_err(|source| ConfigError::Write {
+            path: tmp.clone(),
+            source,
+        })?;
+        std::fs::rename(&tmp, path).map_err(|source| ConfigError::Write {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        Ok(())
     }
 
     pub fn parse_toml(raw: &str) -> Result<Self, ConfigError> {

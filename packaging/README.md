@@ -4,6 +4,8 @@ Distro-specific build and install files live in subdirectories here so the repos
 
 All distro packages install:
 - `/usr/bin/dictate`
+- `/usr/bin/dictate-settings` (GTK4 / libadwaita settings GUI; `gtk4` and `libadwaita` are optional runtime deps)
+- `/usr/share/applications/dictate-settings.desktop`
 - `/usr/lib/systemd/user/dictate.service` (rewritten from `systemd/dictate.service` to use `ExecStart=/usr/bin/dictate daemon`)
 - `/usr/share/doc/dictate-linux/README.md`
 - `/usr/share/doc/dictate-linux/config.example.toml`

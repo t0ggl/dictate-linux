@@ -5,10 +5,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_ROOT="${SCRIPT_DIR}/build"
 BIN_PATH=""
+GUI_BIN_PATH=""
 
 usage() {
   cat <<'EOF'
-Usage: build-deb.sh [--bin <path-to-dictate-binary>]
+Usage: build-deb.sh [--bin <path-to-dictate-binary>] [--gui-bin <path-to-dictate-settings-binary>]
 
 Builds a Debian/Ubuntu .deb package for dictate-linux under packaging/debian/build/.
 If --bin is omitted, runs `cargo build --locked --release` first.
@@ -23,6 +24,14 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       BIN_PATH="$2"
+      shift 2
+      ;;
+    --gui-bin)
+      if [ $# -lt 2 ]; then
+        echo "error: --gui-bin requires a path argument" >&2
+        exit 1
+      fi
+      GUI_BIN_PATH="$2"
       shift 2
       ;;
     -h|--help)
@@ -49,9 +58,17 @@ PKG_DIR="${BUILD_ROOT}/${NAME}_${VERSION}_${ARCH}"
 OUT_DEB="${BUILD_ROOT}/${NAME}_${VERSION}_${ARCH}.deb"
 
 if [ -z "${BIN_PATH}" ]; then
-  echo "Building release binary..."
+  echo "Building release binaries..."
   cargo build --locked --release --manifest-path "${REPO_ROOT}/Cargo.toml"
   BIN_PATH="${REPO_ROOT}/target/release/dictate"
+  if [ -z "${GUI_BIN_PATH}" ]; then
+    GUI_BIN_PATH="${REPO_ROOT}/target/release/dictate-settings"
+  fi
+elif [ -z "${GUI_BIN_PATH}" ]; then
+  CANDIDATE="$(dirname "${BIN_PATH}")/dictate-settings"
+  if [ -f "${CANDIDATE}" ]; then
+    GUI_BIN_PATH="${CANDIDATE}"
+  fi
 fi
 
 if [ ! -f "${BIN_PATH}" ]; then
@@ -64,9 +81,15 @@ mkdir -p \
   "${PKG_DIR}/DEBIAN" \
   "${PKG_DIR}/usr/bin" \
   "${PKG_DIR}/usr/lib/systemd/user" \
+  "${PKG_DIR}/usr/share/applications" \
   "${PKG_DIR}/usr/share/doc/${NAME}"
 
 install -Dm755 "${BIN_PATH}" "${PKG_DIR}/usr/bin/dictate"
+if [ -n "${GUI_BIN_PATH}" ] && [ -f "${GUI_BIN_PATH}" ]; then
+  install -Dm755 "${GUI_BIN_PATH}" "${PKG_DIR}/usr/bin/dictate-settings"
+  install -Dm644 "${REPO_ROOT}/packaging/dictate-settings.desktop" \
+    "${PKG_DIR}/usr/share/applications/dictate-settings.desktop"
+fi
 
 install -Dm644 "${REPO_ROOT}/systemd/dictate.service" \
   "${PKG_DIR}/usr/lib/systemd/user/dictate.service"
@@ -87,7 +110,7 @@ Architecture: ${ARCH}
 Maintainer: t0ggl <https://github.com/t0ggl/dictate-linux>
 Homepage: https://github.com/t0ggl/dictate-linux
 Depends: libc6, libgcc-s1, libcairo2, libevdev2, libpango-1.0-0, libpangocairo-1.0-0, libwayland-client0, pipewire-bin, pulseaudio-utils, wireplumber, wl-clipboard
-Recommends: sound-theme-freedesktop, wtype
+Recommends: libadwaita-1-0, libgtk-4-1, sound-theme-freedesktop, wtype
 Description: Local, real-time push-to-talk dictation for Linux Wayland
  Local, real-time push-to-talk dictation for Linux Wayland (Hyprland and KDE
  Plasma first, designed modularly so other backends can be added later).

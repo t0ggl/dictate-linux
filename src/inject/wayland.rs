@@ -449,6 +449,10 @@ fn send_paste_keys(vk: &ZwpVirtualKeyboardV1, terminal: bool, t: u32) {
 }
 
 impl ImeBackend for WaylandHandle {
+    fn is_available(&self) -> bool {
+        self.has_ime
+    }
+
     fn is_active(&self) -> bool {
         self.has_ime && self.im_active.load(Ordering::Acquire)
     }

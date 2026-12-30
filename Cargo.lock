@@ -1507,9 +1507,9 @@ dependencies = [
 
 [[package]]
 name = "parakeet-rs"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7b670d1b7da5f4b0aa10d636f6d2b6e954da3c5e50071cdd3bbac1e4cbb0a69"
+checksum = "6f5ac0b8e382e3b184fc1b50bfb766b1adab43298fc0f8772ca0d8a66ad47eba"
 dependencies = [
  "eyre",
  "hound",
@@ -1901,9 +1901,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.157"
+version = "1.0.158"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+checksum = "32677bed4724cf5acfc0a6e253be59bdf934239bd35e0e5f7c67966db69bf39a"
 dependencies = [
  "itoa",
  "memchr",

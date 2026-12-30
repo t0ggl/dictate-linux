@@ -31,7 +31,7 @@ libadwaita = { version = "0.9", optional = true, features = ["v1_4"] }
 libc = "0.2"
 pango = "0.22"
 pangocairo = "0.22"
-parakeet-rs = { version = "0.5", features = ["cohere"] }
+parakeet-rs = { version = "0.6", features = ["cohere"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

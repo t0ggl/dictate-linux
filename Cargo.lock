@@ -98,9 +98,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.106"
+version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5b13bfb3f64e9155c470b8d0b16e1dd2d18bb800d6733af3e0eb9815c32edc2"
+checksum = "12af172ee5656e51f33162e634a41a7db8a55e48108da58621a9ae7d6cba28d2"
 
 [[package]]
 name = "async-trait"
@@ -191,9 +191,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cairo-rs"
-version = "0.22.11"
+version = "0.22.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62bf7f026ae17fe688938438ec1da2b69f69832f1428a17258f6ee9a7f6e1815"
+checksum = "b2320111b90f896479843facdecbbc78116bf6e22967284458b83f80a0448eb7"
 dependencies = [
  "bitflags",
  "cairo-sys-rs",
@@ -928,9 +928,9 @@ dependencies = [
 
 [[package]]
 name = "gtk4"
-version = "0.11.5"
+version = "0.11.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0f8226c94dd0b65ba2e8fcd8ff402d380e890f6e5a6488e652a0158e827b9bf"
+checksum = "5d33e4fb90c1f74d534abdacd7ad9716d247c3605c364f530af3ab3ed131627e"
 dependencies = [
  "cairo-rs",
  "field-offset",
@@ -1459,9 +1459,9 @@ dependencies = [
 
 [[package]]
 name = "pango"
-version = "0.22.9"
+version = "0.22.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b2022dbbd82e1c42bd950a6f1df9b98c796e725dce5ec275e03cbf9772e4efa"
+checksum = "b6e02358a96f45bb5eeb485440d9168e3b6ce496d75e46f8883ea4ce55c6b7e3"
 dependencies = [
  "gio",
  "glib",
@@ -1482,9 +1482,9 @@ dependencies = [
 
 [[package]]
 name = "pangocairo"
-version = "0.22.9"
+version = "0.22.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd199a0fef965b3ebda91a929a1ab5e7729538882c68e8de38e1904d2e094757"
+checksum = "00749c3b5f889a0b3bd491dbbb538285a1ef8866c7e83fa310f4a53f8f2e8d12"
 dependencies = [
  "cairo-rs",
  "glib",
